@@ -42,6 +42,8 @@ sh tools/release.sh "ce qui change"
 
 Le script construit, enregistre le commit, le pousse, attend que Netlify l'ait publié, puis vérifie que les fichiers en ligne sont exactement ceux de ce commit (`tools/check-live.sh`). Si le build de Netlify échoue, l'ancienne version reste en ligne.
 
+Pour que ce soit une règle et pas seulement une habitude : dans Netlify, « Enforce deployment methods » (Project configuration → Continuous deployment) refuse toute mise en production qui ne vient pas d'un push sur `main`.
+
 ## Agrandir la carte
 
 Télécharger d'autres tuiles d'OpenStreetMap dans `data/osm2/`, puis `node tools/merge-osm.js` et `MAP_R=<demi-côté en mètres> sh build.sh`. Détails dans `docs/ARCHITECTURE.md` (phase 8).
