@@ -1,0 +1,11 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import { spawn } from 'child_process';
+const srv = spawn('node', ['test/serve.mjs', 'public', '8775'], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 400));
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1120, height: 630 } });
+p.on('pageerror', e => console.log('PAGEERROR', String(e.stack || e).slice(0, 400)));
+await p.goto('http://127.0.0.1:8775/index.html?gl&q=fine'); await p.waitForFunction(() => window.__cp2, null, { timeout: 180000 });
+const shot = async (name, code) => { await p.evaluate(code => { const c = __cp2, S = c.ride, g = c.game; c.renderer.setAnimationLoop(null); if (!document.getElementById('intro').hidden) document.getElementById('go').click(); new Function('c', 'S', 'g', code)(c, S, g); for (let i = 0; i < 300; i++) c.traffic.update(1 / 30, { x: S.x, z: S.z, fx: Math.sin(S.a), fz: Math.cos(S.a) }, S); c.frame(performance.now()); c.frame(performance.now() + 30); }, code); await p.waitForTimeout(1500); await p.evaluate(() => __cp2.frame(performance.now())); await p.waitForTimeout(700); await p.screenshot({ path: `/tmp/gs-${name}.png` }); console.log('shot', name); };
+await shot('story', "");
+await shot('halo', "const q = document.querySelector('#modalC .mbtn.go'); if (q) q.click(); const o = g.offers[0], r = c.nav.route(o.p.x + 40, o.p.z + 40, o.p.x, o.p.z).pts, a = r[Math.max(0, r.length - 3)]; const d = Math.hypot(o.p.x - a[0], o.p.z - a[1]) || 1; S.x = o.p.x - (o.p.x - a[0]) / d * 7; S.z = o.p.z - (o.p.z - a[1]) / d * 7; S.a = Math.atan2(o.p.x - S.x, o.p.z - S.z); S.v = 0; c.setView('chase');");
+await shot('mission', "g.G.money = 300; g.start('colis'); const T = g.M.T; S.x = T.x; S.z = T.z; S.v = 0; for (let i = 0; i < 120; i++) g.tick(1 / 20, 'ride'); c.setView('ride');");
+await b.close(); srv.kill();

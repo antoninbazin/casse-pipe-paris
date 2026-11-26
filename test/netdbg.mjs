@@ -1,0 +1,12 @@
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import { spawn } from 'child_process';
+const ps = spawn('/home/claude/cassepipe/web-src/node_modules/.bin/peerjs', ['--port', '9000', '--path', '/', '--host', '127.0.0.1'], { stdio: 'ignore' });
+const srv = spawn('node', ['test/serve.mjs', 'public', '8783'], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 1500));
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
+const open = async name => { const ctx = await b.newContext({ viewport: { width: 320, height: 200 } }), p = await ctx.newPage(); p.on('console', m => { if (/peer|rtc|ice/i.test(m.text())) console.log(name, m.text().slice(0, 200)); });
+  await p.goto('http://127.0.0.1:8783/index.html?gl&q=fast&peer=local&salon=test42'); await p.waitForFunction(() => window.__cp2, null, { timeout: 180000 });
+  await p.evaluate(name => { const c = __cp2; c.renderer.setAnimationLoop(null); c.game.G.name = name; document.getElementById('go').click(); const q = document.querySelector('#modalC .mbtn.go'); if (q) q.click(); setInterval(() => c.game.tick(0.05, 'chase'), 50); }, name); return p; };
+const A = await open('Anto'); await A.waitForTimeout(3000); const B = await open('Yoni'); await B.waitForTimeout(12000);
+console.log('A', await A.evaluate(() => __cp2.net.status + ' ' + JSON.stringify(__cp2.net.log)));
+console.log('B', await B.evaluate(() => __cp2.net.status + ' ' + JSON.stringify(__cp2.net.log)));
+await b.close(); srv.kill(); ps.kill();

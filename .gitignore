@@ -1,0 +1,19 @@
+# installed, or made by the build
+node_modules/
+dist/
+public/app.js
+public/paris.json
+public/audio-test.js
+public/audio-test.html
+# map data: only data/paris-wide.json.gz is kept (what build-data.js reads). The raw tiles are downloaded again when the map grows.
+data/*
+!data/paris-wide.json.gz
+# snapshots of earlier engines, kept on the machine where the game was written
+src.v1/
+src.v3/
+src.v4/
+# the host's local state, archives, system files
+.netlify/
+*.zip
+*.bundle
+.DS_Store

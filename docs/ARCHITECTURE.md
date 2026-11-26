@@ -1,0 +1,286 @@
+# Casse-Pipe Paris — architecture
+
+Jeu de moto en monde ouvert dans le navigateur (ordinateur et téléphone). Rendu three.js (WebGPU, repli WebGL 2), carte réelle
+OpenStreetMap autour de l'Étoile (carré de 1,4 km), tout le son est synthétisé. Aucune dépendance serveur : un dossier statique.
+
+## Construire et tester
+```
+./build.sh                 # régénère public/paris.json (carte) puis public/app.js (esbuild, un seul fichier)
+node test/career.mjs       # joue les 37 missions de la carrière avec un joueur scripté
+node test/missions.mjs     # petits boulots et chronos
+node test/crash.mjs        # collisions, chutes, passants, police
+node test/steal.mjs        # véhicules volés : prise, conduite, police, amende, retour de la moto
+node test/finish.mjs       # boîte, figures, tremplins, style, casse, radars, étoiles, activités, imprévus, véhicules prêtés, téléphone, motos, nuit et pluie
+node test/ride.mjs  /  node test/traffic.mjs  /  ./test/audio.sh
+node test/net.mjs          # multijoueur, contre un relais local (test/broker.mjs)
+node test/talkie.mjs       # talkie-walkie et choix du pilote : ordinateur + téléphone, micro simulé, micro refusé
+node test/voice.mjs        # le codec de la voix seul (sans navigateur)
+node test/peers.mjs /tmp/x.png    # image de deux autres joueurs vus dans la rue
+node test/ui.mjs /tmp/x title "mission@390x844t" shop:bar      # captures d'écran (t = téléphone)
+```
+Paramètres d'URL : `?gl` (force WebGL 2), `?q=fine|fast`, `?salon=CODE` (multijoueur), `?peer=local` (relais de test), `?badge` (simule l'étiquette de l'hébergeur), `?oldmic` (force l'ancien enregistreur du micro), `?t` (temps de démarrage en console).
+
+## Les dossiers
+| Dossier | Rôle | À toucher pour… |
+|---|---|---|
+| `src/content/` | **Le contenu, en données** : chapitres, missions, lieux, boutiques, textes | ajouter du scénario (cas le plus courant) |
+| `src/game/` | Les règles du jeu : missions, vie de quartier, joueur à pied, écrans, multijoueur | ajouter une mécanique |
+| `src/engine/` | Le monde : ville, circulation, physique de la moto, navigation, chargement par cellules | toucher au rendu ou à la physique |
+| `src/audio/` | Son synthétisé : moteur, ambiance, bruitages, musique | ajouter un son ou une boucle |
+| `src/net/` | Multijoueur par relais publics MQTT (WebSocket sécurisé), sans bibliothèque | changer la liste `RELAYS` |
+| `src/core/` | Bus d'événements, sauvegarde versionnée | — |
+| `tools/` | Fabrication de la carte depuis OpenStreetMap | agrandir la carte (`MAP_R`) |
+| `test/` | Tests automatiques dans Chrome sans écran | — |
+
+`src/main.js` assemble le moteur, crée le jeu et fait tourner la boucle (caméras, qualité adaptative, heures du jour).
+
+## Comment les systèmes se parlent
+`src/game/game.js` construit un **contexte partagé `X`** (monde, moto, joueur à pied, interface, sauvegarde `X.G`, outils) passé à
+chaque système. Les systèmes ne s'appellent pas entre eux : ils publient sur le **bus** (`X.bus.emit`) et s'abonnent (`X.bus.on`).
+
+| Événement | Émis quand | Écouté par |
+|---|---|---|
+| `mission:start` / `mission:step` / `mission:end` / `mission:won` | vie d'une mission | musique, multijoueur |
+| `foot` `{on}` | le joueur descend ou remonte | caméra, verrou de la moto |
+| `drive` `{on,kind}` | le joueur prend ou quitte un véhicule volé | son du moteur, caméra |
+| `punch` `{x,z}` | un coup part | étapes `smash`/`fight`, passants, alarmes |
+| `ped:talk` `{ped}` | on parle à un passant | étape `canvass`, répliques |
+| `shop` `{on,shop}` / `shop:buy` / `sit` | boutiques et terrasses | musique, étapes `buy`/`sit` |
+| `fall` / `up` / `carhorn` / `alarm` / `chase` | chutes, klaxons, alarmes, poursuite | son |
+| `tod` `{to}` / `time:skip` | une mission impose une heure, le temps passe en terrasse | éclairage (main.js) |
+
+## Ajouter une mission (aucun code)
+Dans `src/content/story-2.js` (ou un nouveau `story-3.js` ajouté dans `game.js`), une mission est un objet :
+```js
+m('c10_exemple', 9, 'Titre', 'anto', 400, 'Texte du brief.', 'Phrase de victoire.', () => [
+  { to: 'ternes', text: 'Rouler avenue des Ternes', hold: 1 },
+  { to: 'ternes', foot: true, canvass: 3, text: 'À pied : parler à 3 passants', lines: ['Réplique 1', 'Réplique 2'] },
+  { to: 'qg', text: 'Rentrer au bar', timed: 1.1, hold: 1 }], { tod: 'dusk' }),
+```
+Le 2e argument est le numéro du chapitre (à partir de 0). Un nouveau chapitre = une entrée dans `content/chapters.js`
+(`need` = nombre de missions du chapitre). Tous les champs d'étape sont documentés en tête de `src/game/steps.js` :
+objectifs (rejoindre, passer, klaxonner, ramasser, filer, semer, rattraper, photographier, acheter, s'asseoir, suivre à pied,
+démarcher, renverser, se battre) et contraintes (chrono, vitesse max/min, passager, fragile, au pas, porter, escorte, guide, course).
+
+## Ajouter un lieu, une boutique, une terrasse, un chrono
+- **Lieu** : une ligne dans `content/places.js` — `cle: ['Nom de rue', 'mid' | 'far' | x, z]`. Le point est accroché à la vraie rue.
+- **Boutique** : une entrée dans `SHOPS` (`content/world.js`) : lieu, type d'intérieur (`bar`, `bakery`, `garage`, `gear`, `kiosk`,
+  `station`), enseigne, carte. Effets d'un article : `forme`, `item`, `set`, `play`, `talk`, `open`, `news`, `wear`, `mission`.
+- **Terrasse** : une entrée dans `TERRACES`. **Chrono** : une entrée dans `TRIALS` (points de passage et allure pour l'or).
+- **Répliques** des passants, potins, titres de journaux : tableaux en bas de `content/world.js`.
+
+## Ajouter un type d'étape (un peu de code)
+Dans `src/game/steps.js` : ajouter un objet dans `GOALS` (`enter`, `tick` qui renvoie `true` quand c'est fait ou une phrase
+d'échec, `bits` pour l'affichage, `on` pour réagir à un événement), déclarer son champ dans `goalOf`, puis l'utiliser dans une
+mission. Une contrainte se déclare de la même façon dans `MODS`. Le test `test/career.mjs` doit ensuite savoir la jouer.
+
+## Performance et taille de carte
+- Les immeubles sont construits **par cellules de 150 m** autour de la caméra et libérés au loin (`engine/stream.js`) ; au-delà,
+  un volume simplifié texturé les remplace. Agrandir la carte ne grossit donc ni la scène ni le temps de chargement des façades.
+- Mobilier et arbres sont masqués avec la distance ; la résolution s'adapte au débit d'images ; ombres sur 200 m autour de la caméra.
+- Circulation et piétons sont recyclés autour du joueur (nombre constant quelle que soit la taille de la carte).
+- Pour agrandir encore : `MAP_R=900 ./build.sh` après avoir téléchargé un extrait plus large dans `data/` (voir `tools/build-data.js`).
+
+## Sauvegarde
+`localStorage`, clé `cp2-save2`, objet versionné (`core/save.js`) : les champs absents d'une ancienne sauvegarde prennent leur
+valeur par défaut ; une migration peut être passée à `makeSave`. Si le stockage est refusé, le jeu tourne sans sauvegarder.
+
+## Véhicules volés (`src/game/drive.js`)
+Hors mission, à pied, la touche F (ou le bouton à l'écran) prend le véhicule le plus proche : voiture garée, ou voiture, deux-roues
+ou vélo arrêté dans la circulation (`traffic.nearVehicle` puis `traffic.take`). La physique `ride` passe alors sur le profil du
+véhicule (`PROFILE` dans `engine/ride.js` : accélération, vitesse maxi, braquage, gabarit, deux ou quatre roues) et la moto du
+joueur attend à `drive.home`. Un vol rend le joueur recherché 150 s (`drive.wanted`) : `roam.js` envoie des patrouilles tant que
+le véhicule est proche ; pris à l'arrêt, c'est l'amende (`WORDS` : 250, 150 ou 60 €) et le véhicule est repris. S'éloigner à pied
+fait retomber l'alerte six fois plus vite. Ajouter un type de véhicule = une ligne dans `KIND`, `WORDS` et `PROFILE`.
+
+## Barre d'actions (`ui.context`)
+`game.js` (fonction `hud`) dresse à chaque image la liste des gestes possibles ici, avec leur touche : `add(touche, libellé, fn)`
+pour un geste, `tip(touche, libellé)` pour un simple rappel. Sur ordinateur la barre montre les touches ; sur téléphone seuls les
+gestes deviennent des boutons. Toute nouvelle interaction doit passer par là plutôt que par un bouton fixe.
+
+## Multijoueur (`src/net/net.js`, `src/game/social.js`)
+Chaque joueur ouvre un WebSocket sécurisé vers plusieurs relais MQTT publics et publie son état (7 fois par seconde) sur le sujet
+`cassepipe2/v3/<CODE>/<id>` ; les doublons reçus par plusieurs relais sont écartés. Rien ne transite directement entre les
+appareils, donc pas de problème de box ou de 4G. `net.relays` donne « joints/total », `net.checked` le nombre de relais dont
+l'aller-retour est prouvé (le joueur reçoit son propre signal). Ces relais sont publics : n'y faire passer que pseudo et position.
+L'aperçu dans Claude bloque les WebSocket : le multijoueur ne marche que sur le site hébergé.
+
+## Écrans de téléphone
+Deux blocs CSS dans `public/index.html` : portrait (`max-width:760px` et `min-height:481px`) et paysage (`max-height:480px`).
+La classe `body.badge` (posée sur `*.netlify.app`) remonte les pédales au-dessus de l'étiquette de l'hébergeur, en bas à droite.
+
+## Talkie-walkie (`src/net/voice.js`, `src/game/talkie.js`)
+Dans un salon, un bouton rond (ou la touche R) se maintient pour parler ; au relâchement le message part à tout le salon.
+- **Micro** : ouvert seulement pendant l'appui (`makeMic`), fermé ensuite, donc le témoin d'enregistrement du navigateur ne reste
+  pas allumé. La capture se fait sur le fil audio (AudioWorklet), avec repli sur ScriptProcessorNode. `mic.start()` répond `ok` ou
+  la raison de l'échec (`denied`, `nomic`, `inuse`, `unsupported`), traduite pour le joueur par `MIC_WHY`.
+- **Codec** : pas de MediaRecorder (ses formats diffèrent entre Safari et les autres). Le son brut est ramené à 12 kHz mono, mis à
+  niveau, puis compressé en ADPCM 4 bits (`pack` / `unpack`) : 6 ko par seconde, 8 s au plus, lisible par tout navigateur.
+- **Transport** : `net.voice(octets)` découpe le message en morceaux de 12 000 caractères (base64), envoyés toutes les 80 ms par
+  tous les relais ; à l'arrivée ils sont réassemblés et dédoublonnés, puis `net` émet l'événement `voice`.
+- **Écoute** : `audio.voice()` joue le message avec un filtre « petit haut-parleur », un bip avant et un souffle après. Les messages
+  se suivent sans se chevaucher, et attendent si le joueur est lui-même en train de parler.
+- L'écran Multijoueur propose « Tester mon micro » : deux secondes enregistrées puis rejouées telles que les autres les recevront.
+- La première fois, le navigateur demande l'autorisation : cet appui-là n'enregistre rien (le doigt a quitté le bouton pour répondre).
+
+## Pilotes (`CHARS` et `TONES` dans `src/content/people.js`)
+Un pilote = un blouson, un pantalon, un casque ; s'y ajoute un teint (visible à pied). Le choix se fait dans Multijoueur > pilote,
+est gardé dans la sauvegarde (`G.char`, `G.tone`, `G.look`) et part aux autres dans chaque message d'état (`o`, quatre nombres).
+Les autres joueurs sont dessinés avec le modèle de moto du jeu : le type `moto` de `engine/traffic.js` prend une couleur par
+exemplaire pour la peinture, le blouson, le pantalon et le casque (`tints`). `motoP` est la même moto garée, sans personne dessus.
+Ajouter un pilote = une ligne dans `CHARS`.
+
+## Version « finie » (phase 5) : ce qui a été ajouté, et où
+
+### Pilotage (`src/engine/ride.js`)
+`makeRide` tient l'état `S` de ce que le joueur conduit. Entrées dans `S.in` : `thr`, `brk`, `steer`, `rear` (frein arrière ou frein
+à main : l'arrière glisse), `pull` (avec les gaz : roue arrière ; avec le frein : stoppie). Ce que le reste du jeu lit : `gear`, `rpm`,
+`wh`/`sto` (angle de la roue en l'air), `slide`, `air`, `burn`, et les événements de `S.ev` (`shift`, `jump`, `land`, `drop`, en plus de
+`hit`, `fall`, `up`, `kerb`, `smash`). Une moto tourne en penchant : la commande demande un angle, la moto y bascule à sa vitesse
+(`roll`), l'angle fait le virage. `S.dir` est la direction réelle du déplacement, distincte du cap `S.a` quand ça glisse.
+`world.ramps` liste les tremplins ; `world.ramp(x, z)` donne la hauteur du plancher. Réglages par véhicule : `PROFILE`.
+
+### Effets (`src/engine/fx.js`), ciel (`src/main.js`), horizon (`src/engine/skyline.js`)
+- `fx.emit(kind, x, y, z, vx, vy, vz)` et `fx.burst(...)` : particules (`KINDS` : fumée, poussière, étincelles, pluie, confettis…).
+  `fx.skid(id, x, y, z, largeur, force)` : traces de pneus. `fx.pool(...)` : flaque de lumière au sol (à rappeler à chaque image).
+- `E.sky.set(heure, doucement, pluie)` : `day`, `gold`, `dusk`, `night` (`DAYS` dans main.js), pluie de 0 à 1. La nuit allume les
+  fenêtres (nœud `emissiveNode` des façades, une fenêtre sur deux ou trois selon un hachage par travée et par étage), les flaques
+  des lampadaires, le phare (un `SpotLight`) et les feux des véhicules. La pluie mouille la route (`ride.wet`), ajoute les gouttes.
+- Une mission peut fixer l'heure et la météo : champs `tod` et `wx` de sa définition. Hors mission, `game.js` fait tourner les heures.
+
+### Systèmes de jeu (`src/game/`)
+| Fichier | Rôle | Pour ajouter du contenu |
+|---|---|---|
+| `style.js` | Figures et combo (frôlement, interfile, roue arrière, stoppie, glisse, burn, saut, pointe), compteurs `G.stat` | une figure = un appel `style.trick(k, texte, points, mesure)` |
+| `wear.js` | État de la moto `G.hp`, réparation, moto en service | — |
+| `spots.js` | Radars (`RADARS`) et tremplins (placés dans des places de stationnement libres) | un radar = une ligne `[lieu, nom]` |
+| `events.js` | Imprévus de la rue (halo blanc) | une entrée dans `EVENTS` (`content/activities.js`) |
+| `phone.js` | Téléphone : grande carte + repère GPS, activités, trophées, chiffres, Lélé ; pourcentage d'achèvement | — |
+| `drive.js` | Véhicules volés **et prêtés** (`drive.job(kind)` / `drive.endJob()`) | — |
+
+### Contenu (`src/content/`)
+- `story-3.js` : chapitres 10 à 12. `activities.js` : `ACTS` (sept activités à cinq niveaux, `make(lv)` renvoie les étapes) et `EVENTS`.
+- `bikes.js` : `BIKES` (comportement `prof`, carrosserie `look`). `trophies.js` : `TROPHIES` (`[id, titre, texte, test(G, S)]`).
+- `items.js` : `DIFFS`, les trois difficultés (facteurs sur les chronos, les rivaux, la police, la casse, les amendes).
+- Nouveaux champs d'étape (`game/steps.js`) : `veh: 'van' | 'car' | 'velo' | 'moto'` (étape au volant d'un véhicule prêté),
+  `stunt: { wheelie, sto, air, near, ramps, slide, burn, score }`, `flash: { kmh, n, radar }`, `catch: { v }`, et `pace` / `rival` pour `race`.
+
+### Sauvegarde
+Champs ajoutés (valeurs par défaut dans `BLANK`, donc les anciennes parties se chargent telles quelles) : `diff`, `hp`, `bikes`, `bike`,
+`act`, `stat`, `tro`, `radar`, `jumps`, `style`.
+
+
+## Navigation (engine/nav.js) — corrigé le 25/11
+
+- Graphe : un nœud par sommet de rue, une arête par tronçon **roulable** (`open(a, b)` : dans la carte, aucun point de l'axe dans un mur). Les données dépassent la limite jouable ; ces tronçons n'entrent pas dans le graphe.
+- `route(ax, az, bx, bz)` : chaque extrémité est projetée sur le tronçon le plus proche (`onto`, grille de 120 m), Dijkstra part des deux bouts du premier tronçon et s'arrête aux deux bouts du dernier. Distances en `Float64Array` (en 32 bits, la valeur stockée était arrondie sous celle du tas et le nœud sautait).
+- Tout ce qui suit une route en dépend : tracé du GPS, durée des chronos et des pars (`missions.js`), rivaux, filatures, fuyards (`steps.js`).
+
+## Contacts de la moto (engine/ride.js) — ajouté le 25/11
+
+- Un contact dont la moto s'éloigne ne la retient pas (elle est déjà contre l'obstacle, sa vitesse pointe du côté de la normale).
+- Une moto dans la marge d'un mur ou d'un véhicule est repoussée le long de la normale (1,2 m/s), sauf par un piéton.
+- Deux-roues, gaz tenus, arrêté contre un obstacle : le cap tourne vers la tangente jusqu'à pouvoir repartir le long.
+
+## Tests ajoutés
+
+- `test/nav.mjs` : tous les couples de lieux ont un trajet par les rues, aucun à travers un immeuble.
+- `test/unstick.mjs` : la moto n'est jamais piégée contre un mur ou une voiture, et ne les traverse pas.
+- `test/autopilot.mjs` : un pilote simple (suit le GPS, tient sa droite, contourne) joue des missions chronométrées avec la physique et la circulation. Résultat variable d'un lancement à l'autre : outil de mesure, pas un test strict.
+
+## Phase 6 (26/11) — modèles, personnalisation, coups, salon à six
+
+### Modèles 3D
+- `engine/shape.js` : la boîte à outils. `loft(sections, opt)` (corps lissé passant par des sections `[z, y, largeur, hauteur, e, x, lift]` ; `arc` pour une coque ouverte, `range` pour n'en garder qu'une partie ; les faces regardent dehors quel que soit le sens des sections), `fender`, `rod`, `tube`, `lathe`, `ringX`, `box` / `boxLow`, et `makeBag()` qui fusionne tout ce qu'on y met en **un maillage par matériau et par groupe**.
+- `engine/moto.js` : `MODELS` décrit sept machines en données (essieux, colonne de direction, position du pilote, carrosserie en sections, cadre, échappement, accessoires possibles). `buildBike(spec, lod)` assemble ; `set(spec)` reconstruit seulement si la forme change (modèle, accessoires, tenue), sinon ne touche qu'aux couleurs. `lod` : 0 = le joueur (écran et plaque dessinés sur canevas, membres du pilote animés), 2 = un autre joueur (pilote posé une fois, moins de matériaux, couleurs conservées), 1 = copie pour la circulation (cuite en instances). **Ajouter une moto** : une entrée dans `MODELS`, une ligne dans `content/bikes.js`, son identifiant dans `MODEL_IDS` (`content/custom.js`).
+- `engine/human.js` : le pilote. Torse lissé, membres en deux segments placés par cinématique inverse (mains sur les poignées, pieds sur les repose-pieds, quel que soit le modèle), casques intégral / jet / cross, blouson cuir / textile / sweat / gilet, sac à dos ou sac de livraison, carrure et taille.
+- `engine/cars.js` : `CARS` (dix carrosseries : citadine, compacte, berline, break, SUV, coupé, ludospace, fourgon, taxi, police) en deux lignes de données chacune (ligne de caisse, ligne de pavillon) ; `buildCar` fait la caisse et l'habitacle vitré par `loft`, le pavillon peint et les montants par `arc` / `range`. Le bus garde l'ancien constructeur de `traffic.js`.
+- `traffic.js` : types deux-roues `moto`, `motoS`, `motoT`, `motoC`, `scoot`, `scootL` (livreur), garés `motoP`, `scootP` ; `TYPES[k].two` marque un deux-roues. Les patrouilles sont des `police` (gyrophare : `VM.flash` clignote), les poursuivants de bande des `scoot`.
+- `tex.js` : `texRoadWear` (rapiéçages, fissures, taches, plaques d'égout), posé sur le bitume en coordonnées monde dans `main.js` (`materialColor × usure`).
+
+### Personnalisation
+- `content/custom.js` : palettes, finitions, accessoires, casques, hauts, sacs, carrures, prix. `game/custom.js` : `spec()` (la sauvegarde → la description de la moto), `apply()`, `buy()`, `pack()` / `unpack()` (l'apparence en 18 nombres pour les autres joueurs). Sauvegarde : `G.cust = { bikes: { [id]: { paint, paint2, finish, rim, seat, parts, own } }, own, plate, rider: { helmet, jacket, pack, build, height, visor, pack_c } }` ; les couleurs de tenue restent dans `G.look`, le teint dans `G.tone`.
+- `screens.js` : `S.studio(tab, back)` (onglets Moto / Tenue / Pilote), `S.dealer` avec « La voir ». `main.js` : `E.show(on)` fait tourner la caméra autour de la moto derrière la carte et masque le HUD ; il se coupe seul si la carte se ferme autrement.
+
+### Scénario
+- `content/story-4.js` : les onze « coups ». Ordre de la carrière (dans `game.js`) : chaque chapitre se termine par son coup, la toute dernière mission reste le départ.
+- Étapes nouvelles (`steps.js`, `missions.js`) : `scene: [[qui, réplique]…]` avec `ask: [question, [[réponse, drapeau, réplique, { money, debt }]…]]` ; `if` / `unless: 'drapeau'` ; `chaser: 'suv'` ; `veh: 'scoot'`. `X.flag`, `X.has`, `X.effect`. Drapeaux : `M.flags` (mission) et `G.flags` (gardés). `def.debt` baisse `G.debt` (l'ardoise, 12 000 € au départ) à la première réussite.
+- Un coup d'un chapitre déjà fini (ancienne sauvegarde) reste proposé à côté de la mission d'histoire.
+
+### Salon
+- `net.js` : l'apparence part quand elle change et toutes les deux secondes, pas à chaque position. `social.js` : un joueur sur sa moto est dessiné par un vrai `buildBike(…, 2)` (table `rigs`) ; une entrée invisible reste dans `peersB` pour les collisions.
+- `game/party.js` : courses entre potes (événements `race`, `fin`), rassemblement (`rally`), GPS qui suit un joueur (`follow`). Une course est une mission d'une étape fabriquée à la volée (`def.party`), que `missions.end` ne compte pas dans la carrière.
+
+### Divers
+- Écran titre : la caméra tourne lentement autour de la moto du joueur. `public/share.jpg`, `icon-*.png`, `manifest.json` : aperçu du lien et icônes, refaits par `node tools/share.mjs`.
+- Tests ajoutés : `vehicles.mjs` (modèles, budget de triangles, circulation), `party.mjs` (six joueurs), `perf.mjs`, `models.mjs` et `look.mjs` (photos de contrôle, sans verdict).
+
+## Phase 7 (26/11, après-midi) — commandes du téléphone, sauvegarde automatique, salon simplifié et missions à plusieurs
+
+### Commandes tactiles (`public/index.html`, `engine/ride.js` → `bindInput`, `main.js`)
+- Pouce gauche : `#dir`, UN seul pavé avec deux flèches (`#dirL`, `#dirR`, sans réception des appuis : c'est le pavé qui les reçoit). Le pouce glisse d'une flèche à l'autre sans se lever ; le bord intérieur d'une flèche tourne moins fort (0,55 → 1 sur les 40 premiers pour cent). Pouce droit : `#gas` en bas, `#brk` juste au-dessus (à la place de l'ancien klaxon), `#hornB` plus petit à côté, `#punchB` (à pied) au-dessus du klaxon, le talkie au-dessus du frein (en paysage : en bas, à gauche de l'étiquette de l'hébergeur).
+- Le pavé ne déborde jamais sous l'étiquette de l'hébergeur (`body.badge` : largeur des flèches = `min(88px, 50vw − 107px)`). En portrait : compteur au-dessus des flèches, boutons de contexte au-dessus du compteur, carte d'action (`#act`) à gauche de la colonne FREIN/talkie.
+- Trois façons de tourner, option « Direction » (`G.steer`, `E.steer(mode)`) : 0 flèches, 1 pouce glissé sur la moitié gauche (`body.slide` : l'ancienne zone `#steer`), 2 flèches + téléphone incliné (`deviceorientation`, roulis selon l'orientation de l'écran ; l'autorisation iOS est demandée sur un appui ; refus → retour aux flèches).
+- `bindInput` renvoie `{ tilt(on), tilted }`. Entrées combinées : `S.in.steer = clavier || K.dir || K.drag || K.tilt`.
+- Champ de vision : 90° vertical quand l'écran est plus haut que large de beaucoup (rapport < 0,7), 82° en portrait large, 64° sinon.
+
+### Sauvegarde automatique (`game/game.js`, `game/missions.js`)
+- Champs ajoutés à `BLANK` : `at` (`{ x, z, a, f }` : la moto, et `f = [x, z, a]` quand le joueur est à pied), `cp` (point de reprise d'une mission : `{ id, key, i, flags, t, cr, par }`), `named`, `steer`, `room`.
+- `X.keep(montrer)` écrit la position et sauvegarde. Appelé : à chaque étape de mission (`missions.step`, avec `cp`), à la fin d'une mission (gagnée, ratée, abandonnée : `cp = null`), toutes les 8 s en balade si on a bougé de 10 m, au retour à l'écran titre, et quand la page est quittée ou masquée. Pendant une mission la position enregistrée reste celle du début de l'étape. Au volant d'un véhicule prêté ou volé, c'est la place du véhicule qui est notée.
+- Reprise : `place()` remet la moto dès le chargement (l'écran titre tourne autour) ; `begin()` remet le pilote à pied s'il l'était (`afoot()`), puis, cartes fermées, `missions.resume(cp)` relance la même mission (`start(def, cp)` : même graine `key`, donc mêmes étapes ; réponses `flags`, temps écoulé, chutes et temps de référence repris) à l'étape `i`. `step()` se charge du reste (véhicule prêté, personnages, chrono de l'étape).
+- `missions.savable(def)` : tout sauf course entre potes, chrono et imprévu de rue. Une sauvegarde qui pointe hors carte, dans un mur ou vers une mission inconnue est ignorée.
+- Pseudo : champ `#pseudo` sur la première carte d'une partie (`screens.js` → `pseudoField`) ; pour une ancienne sauvegarde sans pseudo tapé, sur la carte « Le jeu a encore changé » (drapeau `guide8`). Le baptême du chapitre 6 propose de garder ce pseudo.
+- Recommencer : `E.restart()` (`main.js`) = `game.reset()` + retour au départ + `play()` ; demandé deux fois sur l'écran titre (« Recommencer la carrière ») et depuis la carte Carrière (`S.restart`). Pseudo, tenue et réglages sont gardés.
+- `ui.saved()` : l'étiquette « ✓ Partie enregistrée » (`#saved`) à chaque point de reprise.
+
+### Salon (`game/social.js`, `game/party.js`, `net/net.js`)
+- Carte unique. Hors salon : pseudo, « Créer un salon » (code de cinq lettres prononçable), « Retrouver le salon X » (`G.room`), ou un code à saisir. En salon : « Inviter » (`navigator.share`, sinon copie du lien), une ligne par pote (`.peer` : distance, mission en cours ; « Faire sa mission », « Le rejoindre », « GPS »), messages tout faits (`chat`), course, rassemblement, tournée (`round`), puis pilote, talkie (carte à part), quitter. L'adresse de la page suit le salon (`?salon=`), pour le rechargement et l'écran d'accueil.
+- HUD : bouton `#bCrew` (👥 + nombre de pilotes ; touche P). Écran titre : le bouton Multijoueur dit le salon et le nombre en ligne ; « Jouer » sur la carte lance la partie.
+- Cartes : `social.dots` (mini-carte : pastille bleue avec l'initiale, repoussée au bord quand le pote est loin), `social.map()` (téléphone : pastille et nom). Étiquettes 3D grossies avec la distance (jusqu'à 420 m), avec la distance écrite, dorées pour l'équipe d'une mission ; un message tout fait s'y affiche six secondes.
+- `party.join(id)` : à côté d'un pote d'un coup (dernière position reçue, place libre cherchée autour de lui) ; refusé en mission, au volant d'autre chose, dans une boutique. Un rassemblement propose le bouton « Rejoindre X » (`party.chips`).
+- État d'un joueur : deux champs de plus, `m` (les véhicules de sa mission : `[[type, x, z, cap, couleur]…]`, redessinés chez les autres par `social.actors`) et `j` (de qui il fait la mission). `net.id`.
+
+### Missions à plusieurs (`game/coop.js`)
+- Celui qui lance une mission la mène ; elle ne tourne que chez lui. Événements du salon : `m1` (la mission et son étape : à chaque étape et toutes les 2,5 s), `m2` (fin), `mj` / `ml` (entrer dans l'équipe / en sortir), `mh` (un équipier a fait quelque chose : `reach`, `pick`, `honk`).
+- Un pote à moins de 60 m au lancement entre d'office dans l'équipe ; les autres ont un bouton pendant 25 s (touche Y), puis la ligne du pote sur la carte du salon.
+- Équipier : objectif, GPS et halo (bleu) du meneur ; `coop.objective()`, `coop.target()` (le meneur lui-même quand l'étape n'a pas de cible), `coop.dots()`. Il valide une étape « rouler jusqu'à » simple (`kind(st) === 'reach'` : ni à pied, ni véhicule prêté, ni dialogue, ni contrainte de conduite), ramasse les objets d'une étape `collect`, et son klaxon compte pour une étape `honk`.
+- Fin : `missions.credit(id, médaille)` chez l'équipier présent (à moins de 400 m, ou qui a aidé) : prime de base, XP, mission comptée dans sa carrière (chapitre suivant s'il y a lieu ; une activité n'avance que si c'était son niveau). Trop loin : rien, et on le lui dit.
+- Rouler groupés (à moins de 35 m d'un pote qui roule) : 5 € toutes les 45 s.
+- Pour rendre un autre type d'étape jouable à plusieurs : l'ajouter à `kind()`, l'envoyer dans `pack()`, le traiter dans `help()` (meneur) et dans `C.tick` (équipier).
+
+### Tests ajoutés
+- `test/save.mjs` (28) : pseudo, sauvegarde en balade, point de reprise à chaque étape, reprise après rechargement (même mission, même étape, mêmes réponses, à pied ou au volant du véhicule prêté), fin de mission, sauvegarde abîmée, recommencer la carrière.
+- `test/coop.mjs` (40) : trois joueurs sur un relais local : salon créé en un appui et ouvert par son lien, cartes, mission à plusieurs (étape validée par un équipier, objets, klaxon, prime et carrière, joueur trop loin), véhicules de mission vus par les autres, messages, tournée, rejoindre un pote, rassemblement, meneur qui se déconnecte.
+- `test/soak.mjs` (9) : la boucle du jeu tourne seule (seul le dessin est sauté), vrais appuis tactiles sur GAZ, flèches et FREIN, sauvegarde toute seule, rechargement et « Continuer ».
+- `test/touch.mjs` (62) : flèches, glisser d'une flèche à l'autre, deux pouces, FREIN au-dessus de GAZ, rien ne se chevauche, les deux autres modes de direction.
+
+### Cartes (`game/ui.js`) — ajouté le 26/11 après un retour sur l'écran titre
+- `ui.open(kind, (c, m) => …)` : une carte qu'on peut simplement quitter met dans `m.x` ce que « quitter » fait (fermer, revenir à la carte d'avant, remettre la caméra…). Elle reçoit alors une croix (`.xw > .x`, collée en haut à droite pendant le défilement), Échap l'appelle, et un clic à côté aussi quand la carte assombrit le jeu (`#modal` hors disposition `shop`).
+- Écran titre : un clic sur la couche au-dessus d'un bouton du menu appelle `m.x()` puis clique ce bouton ; le menu n'est donc jamais mort sous une carte. Seul un appui commencé sur la couche compte (l'appui qui ouvre une carte peut s'y terminer).
+- Sans `m.x` (chapitre, dialogue, quiz, mini-jeu, résultat, comptoir de boutique) : pas de croix, la carte attend sa réponse.
+- `test/title.mjs` : l'écran titre avec de vrais clics et de vrais appuis.
+
+## Phase 8 (26/11, fin d'après-midi) — la grande carte
+
+### Données (`tools/merge-osm.js`, `tools/build-data.js`)
+- `data/osm2/tXY.json` : 36 tuiles de l'API OpenStreetMap (`/api/0.6/map.json?bbox=…`), 6 × 6, 767 m chacune. `tools/merge-osm.js` n'en garde que ce qui sert (bâtiments, rues, eau, verdure, ponts, relations multipolygones, arbres, lampadaires, passages) → `data/paris-wide.json`.
+- `tools/build-data.js` (`MAP_R`, 2200 par défaut) → `public/paris.json` `{ c, R, w, b, r, s, g, t, l, x, f }`, en mètres depuis l'Arc (x vers l'est, z vers le sud). Nouveau : `w` = eau, morceaux `{ p: contour, o: trous, d: 1 si c'est la Seine }` (union de l'eau, moins les îles et les tabliers de pont) ; `br` sur les rues qui sont des ponts ; bois plantés d'arbres sur une grille ; relations (`stitch`) pour les bâtiments à cour et les plans d'eau.
+- Pour agrandir encore : télécharger d'autres tuiles, relancer merge-osm puis `MAP_R=… ./build.sh`. Rien d'autre n'est lié à la taille.
+
+### Ce qui permet au moteur de tenir la taille
+- `segIndex(segs, cell, pad)` et `pointIndex(flat, step, cell)` (`engine/city.js`) : tout ce qui demandait « quelles rues près d'ici ? » passe par une grille au lieu de parcourir la carte.
+- `engine/stream.js` : par case de 150 m, la silhouette des immeubles (`stand`, un quadrilatère par façade, la texture se répète en hauteur) est fabriquée quand le joueur est à moins de `see` (820 m téléphone, 1 050 m ordinateur) et libérée à `see + 250` ; le détail (`make`) à moins de 330 m, lâché à 520 m. `update(x, z, all, range)` : `all` après un saut (reprise, « rejoindre un pote »).
+- **Libérer un objet** : `free(o)` dans stream.js appelle `geometry.dispose()` **et** `o.dispatchEvent({ type: 'dispose' })`. Le second est indispensable avec three/webgpu quand le matériau est partagé (sinon l'objet reste référencé par le matériau).
+- `buildFurniture` : `inst(geo, mat, list, cast, r, R)` fait un lot par case de 150 m ; `main.js` les montre à moins de `r` (en roulant) ou `R` (à l'arrêt). Arbres : même principe.
+- `engine/traffic.js` : `pickRoad(f)` tire une rue parmi celles des 5 × 5 cases de 150 m autour du joueur ; la règle d'apparition (95 à 300 m, jamais devant la caméra) n'a pas changé, la densité non plus.
+- `engine/nav.js` : `CORE` (672 m) borne les lieux de l'histoire ; `spare` (44 emplacements du premier quartier), `far` (90 emplacements ailleurs), `core(x, z)`, `linked` (nœuds reliés au réseau principal : les autres sont ignorés).
+- `engine/skyline.js` : `TOWER(D)` (position réelle de la tour d'après le centre de la carte), `towerSolids(D)` (ses quatre pieds), `buildSkyline(scene, D)`.
+- `buildGround` : la Seine est un trou dans le sol (`cap` avec trous), eau à `DEPTH`, murs de quai ; `ground.waters` est ajouté aux obstacles dans `main.js`.
+
+### Contenu qui utilise la carte
+- `content/places.js` : dernier bloc = lieux réels avec leurs coordonnées ; `FAR` = leurs clés. Ajouter un lieu : une ligne, et sa clé dans `FAR` s'il peut servir de destination lointaine.
+- `content/world.js` : `TRIALS` (les quatre derniers sont les grands chronos), `SIGHTS` (lieux à découvrir : identifiant, nom, position, rayon, nom court pour la carte).
+- `content/activities.js` : `longCourse(def, h)` transforme un petit boulot de livraison sur deux en longue course (content/v1.js est généré et n'est pas modifié) ; le taxi prend son dernier client dans `FAR`.
+- `game/roam.js` : `roam.sights`, `G.sights` (sauvegarde) ; `game/phone.js` : `frame()` (cadre de la carte), `plan()` (fond gardé tant que le cadre ne bouge pas), `P.px(x, z)`.
+- `test/bigmap.mjs` (27) : données, GPS par les ponts, eau, tour, immeubles et trafic loin du centre, mémoire après huit traversées, découvertes, grands chronos, longues courses, reprise d'une sauvegarde aux Batignolles.
+

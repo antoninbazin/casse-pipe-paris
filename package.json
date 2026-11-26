@@ -1,0 +1,24 @@
+{
+  "name": "casse-pipe-paris",
+  "version": "2.8.0",
+  "description": "Casse-Pipe Paris : jeu de moto en monde ouvert dans Paris, dans le navigateur (three.js WebGPU).",
+  "scripts": {
+    "build": "sh build.sh && sh tools/site.sh",
+    "release": "sh tools/release.sh",
+    "check-live": "sh tools/check-live.sh"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "clipper-lib": "^6.4.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "aedes": "^1.2.0",
+    "meshoptimizer": "^1.3.0",
+    "ws": "^8.23.0"
+  },
+  "private": true
+}

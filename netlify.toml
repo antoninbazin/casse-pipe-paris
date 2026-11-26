@@ -1,0 +1,15 @@
+# Casse-Pipe Paris. Netlify builds the site from this repository at every push on main and puts it on line:
+#   v1/      the first version of the game, static                      -> the root of the site
+#   public/  this version, bundled by build.sh (app.js, paris.json)     -> /v2/   (the address the players have)
+# Nothing is deployed by hand any more: what is on line is always a commit of this repository (see /version.json on the site).
+[build]
+  command = "sh build.sh && sh tools/site.sh"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"

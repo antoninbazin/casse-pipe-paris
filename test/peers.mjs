@@ -1,0 +1,17 @@
+// a picture of what one player sees of two others: node test/peers.mjs /tmp/out.png   (one on a bike, one on foot, each in the pilot he chose)
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import { spawn } from 'child_process';
+const ps = spawn('node', ['test/broker.mjs', '9001'], { stdio: 'ignore' }), srv = spawn('node', ['test/serve.mjs', 'public', '8788'], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 1500));
+const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'] });
+const open = async (name, q, vp) => { const ctx = await b.newContext({ viewport: vp || { width: 320, height: 200 } }), p = await ctx.newPage(); await p.goto('http://127.0.0.1:8788/index.html?gl&peer=local&salon=look3&q=' + q); await p.waitForFunction(() => window.__cp2, null, { timeout: 180000 });
+  await p.evaluate(name => { const c = __cp2; c.renderer.setAnimationLoop(null); c.game.ui.instant = true; c.game.G.name = name; document.getElementById('go').click(); const q = document.querySelector('#modalC .mbtn.go'); if (q) q.click(); window.__iv = setInterval(() => c.game.tick(0.05, 'chase'), 50); }, name); return p; };
+const pick = (p, who, tone) => p.evaluate(([who, tone]) => { const g = __cp2.game; g.netScreen(); document.querySelector('#modalC .pilot').click(); [...document.querySelectorAll('#modalC .char')].find(q => q.textContent === who).click(); document.querySelectorAll('#modalC .tone')[tone].click(); g.close(); }, [who, tone]);
+const A = await open('Anto', 'fine', { width: 1120, height: 630 }), B = await open('Le Bleu', 'fast'), C = await open('Le Bleu', 'fast');
+await pick(A, 'Anto', 0); await pick(B, 'Yoni', 0); await pick(C, 'Bri', 3);
+const at = await A.evaluate(() => { const S = __cp2.ride; __cp2.setView('chase'); S.v = 0; return { x: S.x, z: S.z, a: S.a }; });
+await B.evaluate(a => { const S = __cp2.ride; S.x = a.x + Math.sin(a.a) * 5.5 - Math.cos(a.a) * 1.6; S.z = a.z + Math.cos(a.a) * 5.5 + Math.sin(a.a) * 1.6; S.a = a.a + 0.5; S.v = 0; }, at);
+await C.evaluate(a => { const c = __cp2, g = c.game; c.ride.v = 0; g.toggleFoot(); g.foot.x = a.x + Math.sin(a.a) * 5 + Math.cos(a.a) * 1.8; g.foot.z = a.z + Math.cos(a.a) * 5 - Math.sin(a.a) * 1.8; g.foot.a = a.a + 2.6; }, at);
+await A.waitForFunction(() => __cp2.net.count === 2 && [...__cp2.net.peers.values()].every(p => p.o && p.n !== 'Le Bleu'), null, { timeout: 30000 }); await new Promise(r => setTimeout(r, 1500));
+await A.evaluate(() => { clearInterval(window.__iv); let t = performance.now(); for (let i = 0; i < 40; i++) __cp2.frame(t += 33); }); await new Promise(r => setTimeout(r, 1500)); await A.evaluate(() => __cp2.frame(performance.now())); await new Promise(r => setTimeout(r, 600));
+await A.screenshot({ path: process.argv[2] || '/tmp/peers.png' }); console.log('tags:', await A.evaluate(() => JSON.stringify({ count: __cp2.net.count, hud: document.getElementById('stS').textContent, tags: __cp2.game.X.mk.tags.map(t => t.visible ? [t.userData.text, t.position.toArray().map(v => +v.toFixed(1)), t.scale.toArray().map(v => +v.toFixed(2)), t.material && t.material.transparent, t.renderOrder, t.material && t.material.depthTest] : 0) }))); console.log('peers:', await A.evaluate(() => [...__cp2.net.peers.values()].map(p => p.n + (p.f ? ' on foot' : ' on the bike') + ' ' + p.o.map(v => v.toString(16)).join('/')).join(' | ')));
+await b.close(); srv.kill(); ps.kill();
