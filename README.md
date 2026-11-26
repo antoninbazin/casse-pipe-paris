@@ -29,7 +29,7 @@ Pour essayer en local : `node test/serve.mjs public 8080`, puis http://127.0.0.1
 
 ## Tester
 
-Un test = `node test/<nom>.mjs` (par exemple `bigmap`, `career`, `touch`, `save`, `coop`) ; le son : `sh test/audio.sh`.
+Un test = `node test/<nom>.mjs` (par exemple `bigmap`, `interface`, `career`, `touch`, `save`, `coop`) ; le son : `sh test/audio.sh`.
 Ils pilotent Chrome sans écran avec Playwright ; son chemin est en tête de chaque fichier (`/opt/npm-tools/node_modules/playwright/index.mjs`), à adapter à la machine.
 
 ## Mettre en ligne

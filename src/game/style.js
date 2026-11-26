@@ -11,8 +11,8 @@ export function makeStyle(X) {
   const show = () => { const sig = T.chain + label + T.n; if (sig === shown) return; shown = sig; $('combo').hidden = !T.chain; if (T.chain) { $('comboP').textContent = T.chain; $('comboT').textContent = label + (T.n > 1 ? ' · ×' + mult() : ''); } };
   // a figure: k names it, base is its worth before the multiplier, v its measure (metres, seconds)
   T.trick = (k, text, base, v, more) => { T.n++; const pts = Math.round(base * mult()); T.chain += pts; T.t = 4.5; label = text; S.tricks++; bus.emit('trick', Object.assign({ k, v, pts }, more)); show(); return pts; };
-  T.bank = () => { if (!T.chain) return; const c = T.chain, cash = Math.round(c / 25), xp = Math.round(c / 40); G.money += cash; G.xp += xp; G.style = (G.style || 0) + c; S.combo = Math.max(S.combo, c); if (c >= 120) X.say(null, 'Combo de ' + c + ' points : +' + cash + ' € et +' + xp + ' XP', 2800, { quiet: c < 500 }); if (c >= 500) X.audio.play('ok'); T.chain = 0; T.n = 0; T.t = 0; show(); };
-  T.lose = () => { if (T.chain >= 100) X.say(null, 'Combo perdu : ' + T.chain + ' points envolés.', 2200, { quiet: true }); T.chain = 0; T.n = 0; T.t = 0; show(); };
+  T.bank = () => { if (!T.chain) return; const c = T.chain, cash = Math.round(c / 25), xp = Math.round(c / 40); G.money += cash; G.xp += xp; G.style = (G.style || 0) + c; S.combo = Math.max(S.combo, c); if (c >= 120) X.say(null, 'Combo de ' + c + ' points : +' + cash + ' € et +' + xp + ' XP', 2800, { quiet: c < 500 }); if (c >= 500) X.audio.play('ok'); T.chain = 0; T.n = 0; T.t = 0; $('combo').dataset.end = 'bank'; show(); };
+  T.lose = () => { if (T.chain >= 100) X.say(null, 'Combo perdu : ' + T.chain + ' points envolés.', 2200, { quiet: true }); T.chain = 0; T.n = 0; T.t = 0; $('combo').dataset.end = 'lose'; show(); };
   // called by the game when the ride reports a landing: e.d metres flown, from a ramp or not
   T.land = (e, ramp) => { if (e.d < 3.5) return; S.air = Math.max(S.air, e.d); T.trick('air', 'Saut ' + Math.round(e.d) + ' m', e.d * 7, e.d); if (ramp != null) bus.emit('trick', { k: 'ramp', i: ramp, v: e.d, pts: 0 }); };
 

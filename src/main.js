@@ -157,7 +157,7 @@ async function boot() {
   // ---- views ----
   let introR = innerHeight > innerWidth ? 9.5 : 6.2, last = 'ride', view = 'intro', orbit = Math.atan2(start.x, start.z) + 0.5, t0 = performance.now(), shown = '', camA = start.a, camD = 3.4, camY = 0, fov = 64, fovBase = 64, smokeA = 0, sprayA = 0, sparkA = 0, puffA = 0, sndT = 0, snd = { traffic: 0, crowd: 0 };
   const NEXT = { ride: 'chase', chase: 'drone', drone: 'ride' }, LABEL = { ride: 'Vue pilote', chase: 'Vue arrière', drone: 'Vue drone' }, eye = new THREE.Vector3();
-  const setView = v => { view = v; document.body.classList.toggle('fpv', v === 'ride'); if (v !== 'intro') last = v; fogBase = v === 'drone' ? FOG * 0.5 : FOG; scene.fog.density = fogBase * fogK; bike.head.visible = v !== 'ride'; camA = F.on ? F.a : ride.a; warm = 3; $('speed').hidden = v === 'ride' || F.on; /* in the saddle the speed is read on the bike's own screen */ $('bView').textContent = touch ? 'Vue' : LABEL[NEXT[v] || 'chase']; };
+  const setView = v => { view = v; document.body.classList.toggle('fpv', v === 'ride'); if (v !== 'intro') last = v; fogBase = v === 'drone' ? FOG * 0.5 : FOG; scene.fog.density = fogBase * fogK; bike.head.visible = v !== 'ride'; camA = F.on ? F.a : ride.a; warm = 3; $('speed').hidden = F.on; /* the speed shows in the saddle too: the bike's own screen is half hidden behind the fairing */ $('bView').textContent = touch ? 'Vue' : LABEL[NEXT[v] || 'chase']; };
   const input = bindInput(ride, { gas: $('gas'), brk: $('brk'), steer: $('steer'), hint: $('hint'), dir: $('dir') }, () => view !== 'intro' && setView(NEXT[view]));
   // how a phone steers: 0 the two arrows, 1 a thumb slid across the left half of the screen, 2 the arrows plus the phone tilted. Resolves to false when the tilt sensor is refused.
   E.steer = mode => { document.body.classList.toggle('slide', mode === 1); return input.tilt(mode === 2); }; E.steer(game.G.steer | 0);
@@ -166,7 +166,7 @@ async function boot() {
   const setDpr = v => { dpr = Math.round(v * 20) / 20; renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight, false); };
   const MODES = { auto: 'Qualité : auto', fine: 'Qualité : fine', fast: 'Qualité : rapide' }; let fT = 0, fN = 0, ceil = 9, ceilT = 0, rpmShown = -1;
   E.quality = next => { if (next) { mode = mode === 'auto' ? 'fine' : mode === 'fine' ? 'fast' : 'auto'; setDpr(mode === 'fine' ? Math.min(native, 2) : mode === 'fast' ? Math.min(native, 0.85) : Math.min(native, 1.25)); ceil = 9; } return MODES[mode]; };
-  E.onFoot = on => { camA = on ? F.a : ride.a; $('speed').hidden = on || view === 'ride'; };
+  E.onFoot = on => { camA = on ? F.a : ride.a; $('speed').hidden = on; };
   const pace = raw => { if (warm > 0) { warm -= raw; return; } fT += raw; fN++;        /* the first seconds of a view compile shaders: not representative */ if (fT < 1) return; const fps = fN / fT; fT = 0; fN = 0; ceilT -= 1; if (mode !== 'auto' || document.hidden) return;
     if (fps < 46 && dpr > 0.7) { ceil = dpr; ceilT = 25; setDpr(Math.max(0.7, dpr - (fps < 30 ? 0.3 : 0.15))); } else if (fps > 56 && dpr < Math.min(native, 1.5) && (dpr + 0.1 < ceil || ceilT < 0)) setDpr(Math.min(native, 1.5, dpr + 0.1)); };
 
@@ -199,7 +199,7 @@ async function boot() {
     const raw = (now - t0) / 1000 || 0.016, dt = Math.max(0, Math.min(0.05, raw)); t0 = now; if (raw < 0.5) pace(raw); const moving = view === 'ride' || view === 'chase', me = game.me;
     if (moving) ride.step(dt);
     const drv = game.driving; bike.update(game.bikePose || ride, moving && !drv ? dt : 0); bike.group.updateMatrixWorld(true);
-    { const hide = (view === 'ride' && !drv) || F.on; if ($('speed').hidden !== hide) $('speed').hidden = hide; }
+    { const hide = F.on; if ($('speed').hidden !== hide) $('speed').hidden = hide; }
     { const z = game.shot && moving ? 1.9 : 1; if (camera.zoom !== z) { camera.zoom = z; camera.updateProjectionMatrix(); } }
     const cam = game.cam, body = game.fallen, riding = moving && !F.on, sp = riding ? Math.min(1, ride.v / 46) : 0, wob = shake + sp * sp * 0.7, jx = Math.sin(now * 0.047) * wob * 0.02, jy = Math.sin(now * 0.061 + 1) * wob * 0.016; shake = Math.max(0, shake - dt * 2.6);
     { const want = fovBase + (riding && !cam ? sp * 11 + (ride.boost > 0 ? 2.5 : 0) + (ride.air ? 3 : 0) : 0); fov += (want - fov) * Math.min(1, dt * 3.2); if (Math.abs(camera.fov - fov) > 0.04) { camera.fov = fov; camera.updateProjectionMatrix(); } uBlur.value += ((riding && view !== 'drone' ? Math.max(0, sp - 0.45) * 1.8 : 0) - uBlur.value) * Math.min(1, dt * 4); }
@@ -217,8 +217,13 @@ async function boot() {
       let d = ride.a - camA; d = Math.atan2(Math.sin(d), Math.cos(d)); camA += d * Math.min(1, dt * 4); camY += (ride.y - camY) * Math.min(1, dt * 6); const back = (drv.two ? 4.7 : 3.4 + drv.len) + sp * 1.2, up = (drv.two ? 1.8 : 2.9) - sp * 0.2;
       camera.position.set(ride.x - Math.sin(camA) * back + Math.cos(camA) * jx, up + camY + jy, ride.z - Math.cos(camA) * back - Math.sin(camA) * jx); camera.lookAt(ride.x + Math.sin(ride.a) * (3 + sp * 4), 1.1 + camY, ride.z + Math.cos(ride.a) * (3 + sp * 4)); camera.rotation.z -= ride.lean * (drv.two ? 0.2 : 0.6); aim(ride.x + Math.sin(ride.a) * 45, ride.z + Math.cos(ride.a) * 45);
     } else if (view === 'ride') {                                       // helmet camera: the cockpit leans with the bike, the head less, and it looks into the corner
-      camera.position.copy(eye.copy(bike.eye).applyMatrix4(bike.group.matrixWorld)); camera.position.y += Math.sin(now * 0.021) * 0.003 * Math.min(1, ride.v / 12) + jy * 0.5 + (ride.wh || 0) * 0.22;
-      camera.rotation.set(-0.17 + ride.pitch - (ride.wh || 0) * 0.42 + (ride.sto || 0) * 0.3, ride.a + Math.PI - ride.lean * 0.2 + jx * 0.02, -ride.lean * 0.8); aim(ride.x + Math.sin(ride.a) * 55, ride.z + Math.cos(ride.a) * 55); camA = ride.a; camY = ride.y;
+      camera.position.copy(eye.copy(bike.eye).applyMatrix4(bike.group.matrixWorld));
+      // a wheelie or a stoppie: the bike tips about one of its axles, so the head goes up and back (wheelie) or forward and down (stoppie) with it: the camera follows the rider's real
+      // head, not the spot where it was. Without this the bike's front end swung up into the lens in a wheelie, and in a stoppie the rider's own back and arms came over it (a black screen).
+      // Blended in by the size of the tilt, so level riding keeps the plain camera.
+      { const wk = Math.max(0, Math.min(1, Math.abs((ride.wh || 0) - (ride.sto || 0)) * 8)); if (wk > 0) camera.position.lerp(eye.copy(bike.eye).applyMatrix4(bike.rider.matrixWorld), wk); }
+      camera.position.y += Math.sin(now * 0.021) * 0.003 * Math.min(1, ride.v / 12) + jy * 0.5;
+      camera.rotation.set(-0.17 + ride.pitch + (ride.wh || 0) * 0.5 - (ride.sto || 0) * 0.75, ride.a + Math.PI - ride.lean * 0.2 + jx * 0.02, -ride.lean * 0.8); aim(ride.x + Math.sin(ride.a) * 55, ride.z + Math.cos(ride.a) * 55); camA = ride.a; camY = ride.y;
     } else if (view === 'chase') {                                      // follows behind: further back and lower as the speed climbs, looking further ahead, late in the turns and over the jumps
       let d = ride.a - camA; d = Math.atan2(Math.sin(d), Math.cos(d)); camA += d * Math.min(1, dt * (5 - sp * 1.3)); camY += ((ride.air ? (ride.yk || 0) + (ride.y - (ride.yk || 0)) * 0.45 : ride.y) - camY) * Math.min(1, dt * 5); const back = 4.5 + sp * 1.4 + (ride.wh || 0) * 0.5, ahead = 2.2 + sp * 5;
       camera.position.set(ride.x - Math.sin(camA) * back + Math.cos(camA) * jx, 1.84 - sp * 0.24 + camY + jy, ride.z - Math.cos(camA) * back - Math.sin(camA) * jx); camera.lookAt(ride.x + Math.sin(ride.a) * ahead, 1.0 + camY + (ride.y - camY) * 0.75, ride.z + Math.cos(ride.a) * ahead); camera.rotation.z -= ride.lean * 0.22;

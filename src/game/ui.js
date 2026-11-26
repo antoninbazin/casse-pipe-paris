@@ -8,13 +8,21 @@ export function makeUI({ $, touch, audio, WHO }) {
 
   // ---------- messages ----------
   const log = [], queue = []; let cur = null, jour = false;
+  // a desktop message leaves by fading and folding away: its height goes to the CSS (--h) so the ones below slide up instead of jumping
+  const leave = t => { if (!t.isConnected || t.classList.contains('out')) return; if (ui.instant) return t.remove(); t.style.setProperty('--h', t.offsetHeight + 'px'); t.classList.add('out'); setTimeout(() => t.remove(), 460); };
+  const live = () => [...$('toasts').children].filter(c => !c.classList.contains('out'));
+  const cap = () => (innerHeight < 700 ? 2 : 3);                // a short window has less room above the column of key hints
   ui.say = (who, text, ms = 5200, opt = {}) => {
     if (!text) return; if (!opt.brief) { log.push({ who, text }); if (log.length > 16) log.shift(); } if (jour) renderJournal();
-    if (!compact()) { const t = el('div', 'toast card'); if (who) t.append(el('b', null, (WHO[who] || who) + ' ')); t.append(text); $('toasts').prepend(t); while ($('toasts').children.length > 3) $('toasts').lastChild.remove(); setTimeout(() => t.remove(), ms); return; }
+    if (!compact()) { const t = el('div', 'toast card'); if (who) t.append(el('b', null, (WHO[who] || who) + ' ')); t.append(text); $('toasts').prepend(t); for (let l = live(); l.length > cap(); l = live()) leave(l[l.length - 1]); setTimeout(() => leave(t), ms); return; }
     if (opt.quiet || opt.brief) { if (opt.brief) $('obj').classList.add('new'); return; }                // small screen: kept for the journal only
     queue.push({ who, text, ms: Math.max(2200, Math.min(5200, 1300 + text.length * 40)) }); if (queue.length > 3) queue.splice(0, queue.length - 3);
   };
-  const showSub = m => { cur = m; const s = $('sub'); s.hidden = !m; if (!m) return; s.replaceChildren(); if (m.who) s.append(el('b', null, (WHO[m.who] || m.who) + ' ')); s.append(m.text); m.t = m.ms / 1000; };
+  // the one-line message of a small screen: each one slides in, and the last one fades out before the box goes away
+  let subOut = 0;
+  const showSub = m => { cur = m; const s = $('sub'); clearTimeout(subOut);
+    if (!m) { if (s.hidden || ui.instant) { s.hidden = true; return; } s.classList.remove('in'); s.classList.add('out'); subOut = setTimeout(() => { s.hidden = true; s.classList.remove('out'); }, 320); return; }
+    s.classList.remove('out', 'in'); s.hidden = false; void s.offsetWidth; s.classList.add('in'); s.replaceChildren(); if (m.who) s.append(el('b', null, (WHO[m.who] || m.who) + ' ')); s.append(m.text); m.t = m.ms / 1000; };
   ui.tick = dt => { if (cur) { cur.t -= dt; if (cur.t <= 0 || (queue.length && cur.t < cur.ms / 1000 - 1.8)) showSub(queue.shift() || null); } else if (queue.length) showSub(queue.shift()); if (ui.modal && ui.modal.tick) ui.modal.tick(dt); };
 
   // ---------- journal: the drop-down under the objective card ----------
@@ -64,6 +72,15 @@ export function makeUI({ $, touch, audio, WHO }) {
   ui.fade = fn => { if (ui.instant) return fn(); const f = $('fade'); f.classList.add('on'); setTimeout(() => { fn(); setTimeout(() => f.classList.remove('on'), 120); }, 230); };
   // the small « partie enregistrée » label: shown a couple of seconds each time the automatic save writes a checkpoint
   ui.saved = () => { const e = $('saved'); if (!e) return; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); };
+  // a big message for the moments that matter (the police taking a vehicle, a fine): centred, it pops in, stays a few seconds and fades. It is kept in the journal too.
+  let alertT = 0, alertOut = 0;
+  ui.alert = (kicker, title, text, big, ms = 6200) => {
+    const a = $('alert'); if (!a) return; clearTimeout(alertT); clearTimeout(alertOut);
+    if (text) { log.push({ who: null, text: title + ' ' + text }); if (log.length > 16) log.shift(); if (jour) renderJournal(); }
+    a.replaceChildren(el('small', null, kicker), el('b', null, title)); if (big) a.append(el('strong', null, big)); if (text) a.append(el('p', null, text));
+    a.classList.remove('out', 'in'); a.hidden = false; void a.offsetWidth; a.classList.add('in');
+    alertT = setTimeout(() => { if (ui.instant) { a.hidden = true; return; } a.classList.remove('in'); a.classList.add('out'); alertOut = setTimeout(() => { a.hidden = true; a.classList.remove('out'); }, 520); }, ms);
+  };
   ui.log = log;
   return ui;
 }

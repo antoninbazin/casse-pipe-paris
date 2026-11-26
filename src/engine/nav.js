@@ -75,14 +75,32 @@ export function makeNav(D, world, rOut) {
 
   // ---- GPS map: heading up, route in amber; only the streets in range are drawn ----
   const box = D.r.map(rd => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < rd.p.length; i += 2) { x0 = Math.min(x0, rd.p[i]); x1 = Math.max(x1, rd.p[i]); z0 = Math.min(z0, rd.p[i + 1]); z1 = Math.max(z1, rd.p[i + 1]); } return [x0, x1, z0, z1]; });
+  // The small map breathes with the speed: close in at a walk or in traffic (110 m from the middle to the edge), wider as it goes faster so the next
+  // turns show up in time (about 190 m at 55 km/h, 340 m flat out). Eased, and a little slower to close in than to open out, so braking does not make it pump.
+  let zoomR = 0, zoomAt = 0;
+  const zoom = v => {
+    const t = Math.min(1, Math.abs(v || 0) / 40), want = 110 + 230 * t * t * (3 - 2 * t), now = performance.now(), dt = Math.min(1, (now - zoomAt) / 1000); zoomAt = now;
+    if (!zoomR || dt >= 1) zoomR = want; else zoomR += (want - zoomR) * (1 - Math.exp(-dt / (want > zoomR ? 0.45 : 1.1)));
+    return zoomR;
+  };
+  // the player's own bike on a map, when they are not on it: a light-blue badge with a small motorbike and a ring that breathes (s = size)
+  const motoMark = (g, x, y, s = 1) => {
+    const t = performance.now() / 280, pr = (10 + Math.sin(t) * 1.6) * s;
+    g.save(); g.translate(x, y); g.lineCap = g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(143,208,255,' + (0.62 - Math.sin(t) * 0.18) + ')'; g.lineWidth = 2 * s; g.beginPath(); g.arc(0, 0, pr + 5 * s, 0, 7); g.stroke();
+    g.fillStyle = '#8fd0ff'; g.strokeStyle = '#0b0d12'; g.lineWidth = 2.6 * s; g.beginPath(); g.arc(0, 0, 11 * s, 0, 7); g.fill(); g.stroke();
+    g.lineWidth = 1.8 * s; g.beginPath(); g.arc(-5.2 * s, 3.4 * s, 2.7 * s, 0, 7); g.stroke(); g.beginPath(); g.arc(5.2 * s, 3.4 * s, 2.7 * s, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(-5.2 * s, 3.4 * s); g.lineTo(-1.2 * s, -1.6 * s); g.lineTo(3.2 * s, -1.6 * s); g.lineTo(5.2 * s, 3.4 * s); g.moveTo(3.2 * s, -1.6 * s); g.lineTo(4.6 * s, -4.8 * s); g.stroke();
+    g.restore();
+  };
   function draw(g, size, S, o) {
-    const range = o.range || 190, sc = size / 2 / range, ca = Math.cos(S.a), sa = Math.sin(S.a), T = (x, z) => { const dx = x - S.x, dz = z - S.z; return [size / 2 + (-dx * ca + dz * sa) * sc, size * 0.62 - (dx * sa + dz * ca) * sc]; }, far = range * 1.7;
+    const range = o.range || zoom(S.v), sc = size / 2 / range, ca = Math.cos(S.a), sa = Math.sin(S.a), T = (x, z) => { const dx = x - S.x, dz = z - S.z; return [size / 2 + (-dx * ca + dz * sa) * sc, size * 0.62 - (dx * sa + dz * ca) * sc]; }, far = range * 1.7;
     g.clearRect(0, 0, size, size); g.save(); g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 1, 0, 7); g.clip(); g.fillStyle = 'rgba(14,17,22,.82)'; g.fillRect(0, 0, size, size); g.lineCap = g.lineJoin = 'round';
     for (const pass of [0, 1]) D.r.forEach((rd, ri) => { const b = box[ri]; if (rd.c > 3 || (pass ? rd.c !== 1 : rd.c === 1) || b[0] > S.x + far || b[1] < S.x - far || b[2] > S.z + far || b[3] < S.z - far) return; g.strokeStyle = rd.c === 1 ? '#8b93a1' : rd.c === 2 ? '#596170' : '#3d4350'; g.lineWidth = Math.max(1.2, rd.w * sc * (rd.j ? 0.9 : 0.8)); g.beginPath(); for (let i = 0; i < rd.p.length; i += 2) { const p = T(rd.p[i], rd.p[i + 1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); } g.stroke(); });
     if (o.route) { g.strokeStyle = '#ffb23f'; g.lineWidth = 3.4; g.beginPath(); o.route.forEach((q, i) => { const p = T(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.stroke(); }
-    for (const d of o.dots || []) { let p = T(d.x, d.z); const dx = p[0] - size / 2, dy = p[1] - size / 2, l = Math.hypot(dx, dy), m = size / 2 - 7; if (l > m) { if (d.near) continue; p = [size / 2 + dx / l * m, size / 2 + dy / l * m]; } g.fillStyle = d.col; g.beginPath(); g.arc(p[0], p[1], d.r || 4.5, 0, 7); g.fill(); g.strokeStyle = '#0b0d12'; g.lineWidth = 1.5; g.stroke(); if (d.t) { g.fillStyle = '#0b0d12'; g.font = '800 ' + Math.round((d.r || 4.5) * 1.5) + 'px system-ui, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d.t, p[0], p[1] + 0.5); } }
+    for (const d of o.dots || []) { let p = T(d.x, d.z); const dx = p[0] - size / 2, dy = p[1] - size / 2, l = Math.hypot(dx, dy), m = size / 2 - (d.icon ? 20 * (d.s || 1) : 7); if (l > m) { if (d.near) continue; p = [size / 2 + dx / l * m, size / 2 + dy / l * m]; } if (d.icon === 'moto') { motoMark(g, p[0], p[1], d.s || 1); continue; } g.fillStyle = d.col; g.beginPath(); g.arc(p[0], p[1], d.r || 4.5, 0, 7); g.fill(); g.strokeStyle = '#0b0d12'; g.lineWidth = 1.5; g.stroke(); if (d.t) { g.fillStyle = '#0b0d12'; g.font = '800 ' + Math.round((d.r || 4.5) * 1.5) + 'px system-ui, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(d.t, p[0], p[1] + 0.5); } }
     g.fillStyle = '#fff'; g.beginPath(); g.moveTo(size / 2, size * 0.62 - 9); g.lineTo(size / 2 + 6, size * 0.62 + 6); g.lineTo(size / 2, size * 0.62 + 3); g.lineTo(size / 2 - 6, size * 0.62 + 6); g.closePath(); g.fill(); g.restore();
     g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 2; g.beginPath(); g.arc(size / 2, size / 2, size / 2 - 1, 0, 7); g.stroke();
   }
-  return { route, kerbPath, places: P, spare, far, core: (x, z) => Math.max(Math.abs(x), Math.abs(z)) <= CORE, compass, draw, nearest, nodes: N, missing, linked: main.reduce((n, v) => n + v, 0) };
+  return { route, kerbPath, places: P, spare, far, core: (x, z) => Math.max(Math.abs(x), Math.abs(z)) <= CORE, compass, draw, motoMark, nearest, nodes: N, missing, linked: main.reduce((n, v) => n + v, 0) };
 }

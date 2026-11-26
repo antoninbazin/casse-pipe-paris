@@ -168,10 +168,10 @@ export function makeGame(E) {
     // buttons that change with the situation
     set('hornB', foot.on ? (foot.slow ? 'COURIR' : 'AU PAS') : 'KLAXON'); set('gas', foot.on ? 'AVANCER' : 'GAZ'); set('brk', foot.on ? 'RECULER' : 'FREIN');
     $('punchB').hidden = !foot.on || inside || !!foot.sit; $('forme').hidden = !foot.on || inside; if (foot.on) $('formeB').style.width = Math.round(G.forme) + '%';
-    if ((mmT -= dt) <= 0 && riding && !inside) { mmT = 0.1; const dots = []; roam.dots(dots); spots.dots(dots); if (phone.pin) dots.push({ x: phone.pin.x, z: phone.pin.z, col: '#ff5fa2', r: 5 }); if (foot.on || drive.cur) dots.push({ x: X.bikeAt().x, z: X.bikeAt().z, col: '#9ad1ff', r: 4.5 }); for (const e of drive.left) dots.push({ x: e.x, z: e.z, col: '#ff8a2a', r: 3.5, near: true });
+    if ((mmT -= dt) <= 0 && riding && !inside) { mmT = 0.1; const dots = []; roam.dots(dots); spots.dots(dots); if (phone.pin) dots.push({ x: phone.pin.x, z: phone.pin.z, col: '#ff5fa2', r: 5 }); for (const e of drive.left) dots.push({ x: e.x, z: e.z, col: '#ff8a2a', r: 3.5, near: true });
       if (M) { if (missions.goal.visible) dots.push({ x: M.T.x, z: M.T.z, col: '#ffd24a', r: 6 }); for (const e of X.actors) dots.push({ x: e.x, z: e.z, col: '#ff5fa2', r: 4 }); if (M.tg) dots.push({ x: M.tg.x, z: M.tg.z, col: '#ff8a2a', r: 5 }); if (M.run) dots.push({ x: M.run.g.x, z: M.run.g.z, col: '#ff5fa2', r: 4 }); if (M.items) for (const it of M.items) if (it) dots.push({ x: it[0], z: it[1], col: '#fff', r: 3.5 }); }
       else for (const o of missions.offers) dots.push({ x: o.p.x, z: o.p.z, col: missions.KIND_COL[o.kind], r: 5 });
-      coop.dots(dots); social.dots(dots); nav.draw($('mm').getContext('2d'), $('mm').width, me, { route: gps, dots }); }
+      coop.dots(dots); social.dots(dots); if (foot.on || drive.cur) dots.push({ x: X.bikeAt().x, z: X.bikeAt().z, col: '#8fd0ff', icon: 'moto', s: touch ? 1.7 : 1 }); nav.draw($('mm').getContext('2d'), $('mm').width, me, { route: gps, dots }); }
     $('mm').hidden = !riding || inside; $('sub').style.visibility = inside ? 'hidden' : '';
   }
 
@@ -192,7 +192,7 @@ export function makeGame(E) {
     begin() {
       const old = store.has && !fresh; fresh = false; audio.start(); missions.normalize(); if (old && !G.named && G.nameAuto === 0 && G.name && G.name !== 'Le Bleu') G.named = 1;      // a save from before the pseudo was asked: only those who never typed one are asked
       if (!restored) { restored = true; if (old) { afoot(); if (G.cp) resumeT = 0.4; } }                                 // the mission in hand comes back once the cards below are closed
-      const news = old && !G.guide9; G.guide9 = 1; store.save(); if (G.seen < G.chap) screens.story(G.chap); else if (news) screens.guide(true);        // a save from an earlier version is told once what is new
+      const news = old && !G.guide10; G.guide10 = 1; store.save(); if (G.seen < G.chap) screens.story(G.chap); else if (news) screens.guide(true);        // a save from an earlier version is told once what is new
     },
     tick(dt, view) {
       clock += dt; ui.tick(dt); const playing = view !== 'intro', M0 = missions.M; live = playing;
