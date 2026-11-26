@@ -3,19 +3,19 @@
 import { GOALS, MODS, goalOf, modsOf } from './steps.js';
 import { ACTS } from '../content/activities.js';
 
-const KIND_COL = ['#ffb23f', '#49c8ff', '#6fe08a', '#c58bff', '#3fd6c0', '#ffffff'];        // story, side job, generated job, time trial, activity, something that just happened in the street
+const KIND_COL = ['#ffb23f', '#49c8ff', '#6fe08a', '#c58bff', '#3fd6c0', '#ffffff', '#ff7a59'];        // story, side job, generated job, time trial, activity, something that just happened in the street, long job of the large map
 export const MED = ['', 'Bronze', 'Argent', 'Or'];
 
 export function makeMissions(X, C) {
   const { G, PL, nav, mk, me, foot, ride, world } = X, { STORY, CHAPTERS, sides, genDef, TRIALS } = C;
   let M = null, offers = [], seq = 0; const extra = [];                    // extra: offers added from outside (game/events.js), each { def, kind: 5, p, until }
-  const halos = Array.from({ length: 18 }, () => mk.beacon('#ffb23f')), goal = mk.beacon('#ffd24a', 7);
+  const halos = Array.from({ length: 36 }, () => mk.beacon('#ffb23f')), goal = mk.beacon('#ffd24a', 7);
   // an activity at one of its five levels, as a mission
   const actDef = (a, lv) => { const k = a.make(lv); return { id: 'act:' + a.id + ':' + lv, act: a.id, lv, title: a.title + ' · niveau ' + (lv + 1), from: a.from, reward: k.reward, brief: k.brief, tod: k.tod, wx: k.wx, win: lv < 4 ? 'Niveau ' + (lv + 1) + ' validé. Le suivant t’attend au même endroit, et il paie mieux.' : 'Niveau maximum. Tu peux revenir battre ton temps.', build: ctx => k.steps(ctx) }; };
   const actLevel = id => Math.min(4, (G.act && G.act[id]) || 0);
   const trials = TRIALS.map(t => ({ id: t.id, title: t.title, from: 'ste', reward: 60, brief: t.brief, win: 'Chrono enregistré. Reviens le battre quand tu veux.', trial: 1, pace: t.pace, at: t.at, build: () => t.via.map((v, i) => ({ to: Array.isArray(v) ? null : v, at: Array.isArray(v) ? v : null, name: i === t.via.length - 1 ? 'Arrivée' : 'Passage ' + (i + 1), text: i === t.via.length - 1 ? 'Dernière ligne droite : l’arrivée' : 'Point de passage ' + (i + 1) + ' sur ' + t.via.length, pass: true })) }));
-  const defOf = id => (String(id).startsWith('act:') ? actDef(ACTS.find(a => a.id === id.split(':')[1]), +id.split(':')[2] || 0) : String(id).startsWith('gen:') ? genDef(parseInt(id.slice(4), 10) || 1) : STORY.find(m => m.id === id) || trials.find(m => m.id === id) || C.all.find(m => m.id === id));
-  const xpOf = def => (def.story ? 30 + def.chap * 15 : def.trial ? 20 : def.act ? 30 + def.lv * 12 : def.event ? 20 : C.xp[def.id] || 25);
+  const defOf = id => (String(id).startsWith('act:') ? actDef(ACTS.find(a => a.id === id.split(':')[1]), +id.split(':')[2] || 0) : String(id).startsWith('gen:') ? genDef(parseInt(id.slice(4), 10) || 1) : STORY.find(m => m.id === id) || trials.find(m => m.id === id) || (C.GRAND || []).find(m => m.id === id) || C.all.find(m => m.id === id));
+  const xpOf = def => (def.story ? 30 + def.chap * 15 : def.grand ? 90 : def.trial ? 20 : def.act ? 30 + def.lv * 12 : def.event ? 20 : C.xp[def.id] || 25);
   const nextStory = () => STORY.find(m => m.chap === G.chap && !G.done[m.id]) || null;
   const spots = nav.spare.concat(['opera', 'chatelet', 'republique', 'oberkampf', 'bastille', 'nation', 'pigalle', 'montmartre', 'trocadero', 'invalides', 'montparnasse', 'denfert', 'italie', 'bercy', 'belleville', 'batignolles', 'javel', 'alesia', 'stmichel'].map(k => PL[k]));
   // a save from an earlier version may sit on a finished chapter: move on to the first unfinished one
@@ -26,14 +26,15 @@ export function makeMissions(X, C) {
     const next = nextStory(), list = [], used = [];
     if (next) list.push({ def: next, kind: 0 });
     { const missed = STORY.find(m => m.coup && m.chap < G.chap && !G.done[m.id]); if (missed) list.push({ def: missed, kind: 0 }); }        // a coup added to a chapter already finished (an older save) stays on offer
-    if (G.chap >= 1 || !next) { const pool = sides.map(m => [X.hash(m.id + G.gn), m]).sort((a, b) => a[0] - b[0]).slice(0, 2).map(q => q[1]); list.push({ def: pool[0], kind: 1 }, { def: pool[1], kind: 1 }, { def: genDef(G.gn), kind: 2 }); for (const t of trials) list.push({ def: t, kind: 3, p: PL[t.at] }); for (const a of ACTS) if (G.chap >= a.chap && PL[a.at]) list.push({ def: actDef(a, actLevel(a.id)), kind: 4, p: PL[a.at], icon: a.icon }); }
+    if (G.chap >= 1 || !next) { const pool = sides.map(m => [X.hash(m.id + G.gn), m]).sort((a, b) => a[0] - b[0]).slice(0, 2).map(q => q[1]); list.push({ def: pool[0], kind: 1 }, { def: pool[1], kind: 1 }, { def: genDef(G.gn), kind: 2 }); for (const t of trials) list.push({ def: t, kind: 3, p: PL[t.at] }); for (const a of ACTS) if (G.chap >= a.chap && PL[a.at]) list.push({ def: actDef(a, actLevel(a.id)), kind: 4, p: PL[a.at], icon: a.icon });
+      for (const g of C.GRAND || []) if (!G.done[g.id] && PL[g.at]) list.push({ def: g, kind: 6, p: PL[g.at] }); }                   // the long jobs of the large map: each at its own place, until it is done
     for (let i = extra.length - 1; i >= 0; i--) if (X.clock() > extra[i].until) extra.splice(i, 1); for (const o of extra) list.push(o);
     offers = list.map(o => {
       if (o.p) return o; let k = X.hash(o.def.id) % spots.length;
       if (!o.kind) { let bd = 1e9; spots.forEach((s, i) => { const d = Math.hypot(s.x - me.x, s.z - me.z); if (d > 45 && d < bd) { bd = d; k = i; } }); } else { let bd = 1e9; const h = X.hash(o.def.id + G.gn); spots.forEach((s, i) => { const d = Math.hypot(s.x - me.x, s.z - me.z), sc = Math.abs(d - 220 - (h + i * 37) % 260); if (d > 60 && sc < bd && !used.includes(i)) { bd = sc; k = i; } }); }      // side jobs: a few hundred metres away, not across the whole map
       while (used.includes(k) || Math.hypot(spots[k].x - me.x, spots[k].z - me.z) < 30) k = (k + 1) % spots.length; used.push(k); o.p = spots[k]; return o;
     });
-    halos.forEach((h, i) => { const o = offers[i]; h.visible = !!o && !M; if (!o) return; mk.put(h, o.p.x, o.p.z); mk.tint(h, KIND_COL[o.kind]); mk.write(h.userData.lb, (o.kind ? o.kind === 3 ? '⏱ ' : o.kind === 4 ? o.icon + ' ' : o.kind === 5 ? '! ' : '' : '★ ') + o.def.title, KIND_COL[o.kind]); });
+    halos.forEach((h, i) => { const o = offers[i]; h.visible = !!o && !M; if (!o) return; mk.put(h, o.p.x, o.p.z); mk.tint(h, KIND_COL[o.kind]); mk.write(h.userData.lb, (o.kind ? o.kind === 3 ? '⏱ ' : o.kind === 4 ? o.icon + ' ' : o.kind === 5 ? '! ' : o.kind === 6 ? '✪ ' : '' : '★ ') + o.def.title, KIND_COL[o.kind]); });
   }
 
   // ---------- running a mission ----------

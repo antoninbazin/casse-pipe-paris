@@ -9,4 +9,4 @@ export const COATS = [['cuir', 'Blouson cuir', 0], ['textile', 'Veste textile', 
 export const PACKS = [['none', 'Rien', 0], ['sac', 'Sac à dos', 30], ['cube', 'Sac de livraison', 50]];
 export const BUILDS = [['fin', 'Fin'], ['moyen', 'Moyen'], ['costaud', 'Costaud']], HEIGHTS = [[0.94, 'Petit'], [1, 'Moyen'], [1.06, 'Grand']];
 export const SKINS = [0xd9a27e, 0xce926c, 0xae6e49, 0x874e32, 0x623723], VISORS = [['Fumée', 0x0b0d10], ['Miroir', 0x8fa3b5], ['Or', 0xa8842c], ['Bleue', 0x1b3fa8]];
-export const MODEL_IDS = ['gt', 'roadster', 'sport', 'trail', 'custom', 'scoot', 'motard'];
+export const MODEL_IDS = ['gt', 'roadster', 'sport', 'trail', 'custom', 'scoot', 'motard', 'retro', 'cafe', 'bobber', 'scrambler', 'endurance'];          // the order is what the other players receive: only ever add at the end

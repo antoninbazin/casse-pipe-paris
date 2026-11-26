@@ -15,8 +15,8 @@ export function makeCustom(X) {
   C.rider = () => fix().rider;
   C.owns = k => fix().own.includes(k);
   C.spec = (id = G.bike) => {
-    const c = fix(), b = BIKES.find(q => q.id === id) || BIKES[0], M = MODELS[b.model], o = C.of(b.id), old = PAINTS[G.paint] && PAINTS[G.paint][1], R = c.rider;
-    return { model: b.model, paint: o.paint ?? old ?? M.col[0], paint2: o.paint2 ?? M.col[1], finish: o.finish || 'brillant', rim: o.rim ?? 0x2c2f34, seat: o.seat ?? 0x121214, plate: c.plate, parts: { ...M.opts, ...o.parts },
+    const c = fix(), b = BIKES.find(q => q.id === id) || BIKES[0], M = MODELS[b.model], o = C.of(b.id), L = b.look || {}, old = b.look ? undefined : PAINTS[G.paint] && PAINTS[G.paint][1], R = c.rider;          // L: the livery a street machine comes with
+    return { model: b.model, paint: o.paint ?? L.paint ?? old ?? M.col[0], paint2: o.paint2 ?? L.paint2 ?? M.col[1], finish: o.finish || L.finish || 'brillant', rim: o.rim ?? L.rim ?? 0x2c2f34, seat: o.seat ?? L.seat ?? 0x121214, plate: c.plate, parts: { ...M.opts, ...L.parts, ...o.parts },
       rider: { helmet: R.helmet, jacket: R.jacket, pack: R.pack, build: R.build, height: R.height, jacket_c: G.look.top, jeans_c: G.look.leg, helmet_c: G.look.helmet, visor: R.visor, pack_c: R.pack_c, skin: SKINS[G.tone | 0] || SKINS[0] } };
   };
   C.apply = () => { bike.set(C.spec()); if (X.foot && X.foot.dress) X.foot.dress(); };

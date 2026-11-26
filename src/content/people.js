@@ -1,12 +1,12 @@
 // Who speaks in the game (display names) and how they are dressed (jacket, trousers) when they appear in the street.
 export const WHO = {
   anto: 'Anto', yoni: 'Yoni', ste: 'Ste', bri: 'Bri', mart: 'Mart', lele: 'Lélé', rival: 'Le Livreur',
-  perv: 'La pervenche', gege: 'Gégé', bleu: 'Toi', adj: 'L’adjoint Paturel', comt: 'La Comtesse', tonio: 'Tonio', serveur: 'Le serveur', flic: 'Le brigadier', vendeur: 'Le vendeur', passant: 'Un passant', notaire: 'Le Notaire', gardien: 'Le gardien',
+  perv: 'La pervenche', gege: 'Gégé', bleu: 'Toi', adj: 'L’adjoint Paturel', comt: 'La Comtesse', tonio: 'Tonio', serveur: 'Le serveur', flic: 'Le brigadier', vendeur: 'Le vendeur', passant: 'Un passant', notaire: 'Le Notaire', gardien: 'Le gardien', collec: 'Le Collectionneur', cliente: 'La cliente', chauffeur: 'Le chauffeur',
 };
 export const LOOK = {
   anto: [0x1d2a44, 0x16171a], yoni: [0xd96a1c, 0x2a3550], ste: [0x6b6f75, 0x141518], bri: [0x9c2228, 0x1f2a3d], mart: [0x5a2d6e, 0x141518], lele: [0x4a5a3a, 0x3a2c22],
   perv: [0x2a4f8f, 0x1b2233], gege: [0xc9b79a, 0x4b4f55], rival: [0xa6d21f, 0x141518], thief: [0x16171a, 0x16171a], adj: [0x2b2f3a, 0x2b2f3a], comt: [0xb03a6a, 0xe7e5df], tonio: [0xc0c4c8, 0x16171a],
-  serveur: [0xe7e5df, 0x141518], flic: [0x1b2a5a, 0x1b2233], vendeur: [0x3f628f, 0x4b4f55], scoot: [0xa6d21f, 0x2b2b2e], notaire: [0x1c1c22, 0x1c1c22], gardien: [0x2a4f8f, 0x1b2233],
+  serveur: [0xe7e5df, 0x141518], flic: [0x1b2a5a, 0x1b2233], vendeur: [0x3f628f, 0x4b4f55], scoot: [0xa6d21f, 0x2b2b2e], notaire: [0x1c1c22, 0x1c1c22], gardien: [0x2a4f8f, 0x1b2233], collec: [0x8a5a2c, 0x2b2f3a], cliente: [0xd8427a, 0x8a8f96], chauffeur: [0x16171a, 0x3a3d42],
 };
 // The pilots a player can pick (jacket, trousers, helmet). The band's own outfits are among them, so each friend can ride as himself.
 // Adding one is a line here; the multiplayer screen and the other players' games pick it up as plain colours.

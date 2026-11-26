@@ -91,6 +91,14 @@ export const MODELS = {
     fender: ['none', 'hug'], tail: [0.86, -1.0], plate: [0.64, -1.04, 0.3], dash: [1.14, 0.44, 0.75, 0.12], mir: [0.46, 1.3, 0.3, 'bar'],
     opts: { guards: 1 }, has: ['guards', 'can'], scr: { z: 0.56, y: 1.1, w: 0.24, len: 0.06, rise: 0.12 }, col: [0xe8621a, 0xf0f0ec] },
 };
+// Collector machines: the frames above with another stance, other bars, wheels, lamps and colours.
+// To add one: a line here, its id at the end of MODEL_IDS (content/custom.js), and a bike in content/bikes.js.
+{ const variant = (base, o) => Object.assign({}, MODELS[base], o);
+  MODELS.retro = variant('scoot', { name: 'Scooter rétro', has: ['screen', 'top'], opts: {}, col: [0x1f8f8a, 0xeeeeea] });
+  MODELS.cafe = variant('roadster', { name: 'Café racer', bars: 'clip', spokes: 'wire', fender: ['hug', 'none'], has: ['crash', 'can'], opts: {}, col: [0x0e3a27, 0xc9b79a] });
+  MODELS.bobber = variant('custom', { name: 'Bobber', bars: 'flat', fender: ['none', 'fat'], wf: 0.15, rf: 0.31, has: ['crash'], opts: {}, col: [0x16171a, 0xa8842c] });
+  MODELS.scrambler = variant('motard', { name: 'Scrambler', lamp: 'round', fender: ['hug', 'hug'], rf: 0.32, wf: 0.12, wr: 0.16, has: ['guards', 'can'], opts: {}, col: [0xc9b79a, 0x7a1420] });
+  MODELS.endurance = variant('sport', { name: 'Endurance', has: ['screen', 'can'], opts: { screen: 2, can: 1 }, col: [0xeeeeea, 0xb3261e] }); }
 export const defaultSpec = model => ({ model, paint: MODELS[model].col[0], paint2: MODELS[model].col[1], finish: 'brillant', rim: 0x2c2f34, seat: 0x121214, plate: 'CP-750-PA', parts: { ...MODELS[model].opts } });
 
 export function buildBike(arg = {}, lod = 0) {

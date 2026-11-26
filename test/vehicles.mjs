@@ -24,7 +24,7 @@ for (const touch of [false, true]) { const ctx = await b.newContext({ viewport: 
     // a police car in pursuit, a scooter gang
     X.roam.addHeat(5); run(200); R.patrol = X.roam.patrol && X.roam.patrol.e ? X.roam.patrol.e.type.key : 'none'; X.roam.heat = 0;
     for (let i = 0; i < 30; i++) c.stream.update(S.x, S.z, false); c.frame(performance.now()); c.frame(performance.now() + 16); const I = c.renderer.info.render; R.frame = I.drawCalls + ' draw calls, ' + Math.round(I.triangles / 1000) + ' k triangles'; R.triK = I.triangles / 1000; R.calls = I.drawCalls; return R; }, touch);
-  ok(dev + ': seven motorcycle models', r.models === 'gt,roadster,sport,trail,custom,scoot,motard', r.models);
+  ok(dev + ': twelve motorcycle models (seven of series, five collector pieces)', r.models === 'gt,roadster,sport,trail,custom,scoot,motard,retro,cafe,bobber,scrambler,endurance', r.models);
   ok(dev + ': each stays within 30 000 triangles and 70 meshes, whatever the outfit and accessories', r.maxTris < 30000 && r.maxMeshes <= 70, r.tris);
   ok(dev + ': changing model and outfit 21 times leaves no geometry behind', r.leak <= 2, r.leak + ' geometries more');
   ok(dev + ': on every model the rider reaches the grips and the pegs', r.reach === '', r.reach || 'all seven');

@@ -7,6 +7,7 @@ import { makeInteriors } from './interiors.js';
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
+const CHASE = 20;          // seconds a patrol keeps after the player before it gives up
 export function makeRoam(X, scene) {
   const { G, PL, world, traffic, nav, mk, foot, ride, me } = X;
   const interiors = makeInteriors(scene, { x: world.lim + 700, z: 0 });
@@ -14,7 +15,10 @@ export function makeRoam(X, scene) {
   const along = (q, d, off) => [q.x + Math.cos(q.a) * d + Math.sin(q.a) * off, q.z - Math.sin(q.a) * d + Math.cos(q.a) * off];      // d along the building front, off towards the street
 
   // ---------- shops: a sign, a door, an interior ----------
-  for (const s of SHOPS) { const p = PL[s.place], q = p && X.side(p, true); if (!q) continue; mk.sign(q, s.sign[0], s.sign[1], s.sign[2]); roam.shops.push(Object.assign({ door: q }, s)); }
+  /* the door of a shop: at the building front beside its place, or a little further along the street when there is no front right there
+     (a garden, a gateway: Lélé's garage had lost its door that way when the map grew) */
+  const doorOf = p => { let q = X.side(p, true); for (let k = 1; !q && k <= 8; k++) for (const sg of [1, -1]) if (!q) q = X.side({ x: p.x + Math.sin(p.a || 0) * k * 5 * sg, z: p.z + Math.cos(p.a || 0) * k * 5 * sg, a: p.a }, true); return q; };
+  for (const s of SHOPS) { const p = PL[s.place], q = p && doorOf(p); if (!q) continue; mk.sign(q, s.sign[0], s.sign[1], s.sign[2]); roam.shops.push(Object.assign({ door: q }, s)); }
   for (const [place, text, bg, fg] of SIGNS) { const q = PL[place] && X.side(PL[place], true); if (q) mk.sign(q, text, bg, fg); }
   let inside = null, keeper = null, camT = 0, back = null;
   const menuOf = shop => shop.menu.filter(it => !it.mission || X.wanted(shop.id, it.item));
@@ -82,13 +86,15 @@ export function makeRoam(X, scene) {
     roam.heat = Math.max(0, roam.heat - dt / 45); const p = roam.patrol, hot = X.drive && X.drive.wanted > 0; if (cool > 0) cool -= dt;
     if (!p) { if (roam.heat >= 2 && !busy && !inside && cool <= 0) { const e = X.vehicle('police', me.x - Math.sin(me.a) * 70, me.z - Math.cos(me.a) * 70, me.a, 0xf1f1ee); roam.actors.push(e); roam.patrol = { e, k: Math.max(0, X.trail.length - 22), t: 0, ok: 0, sus: 0, hide: 0 }; X.say('flic', 'Vous, là ! Arrêtez-vous !', 3200); X.bus.emit('chase', { on: true }); } return; }
     const e = p.e, gap = Math.hypot(e.x - me.x, e.z - me.z), trail = X.trail; p.t += dt; p.k = Math.min(trail.length - 1, p.k + dt * ((hot ? 16.5 : 13.6) + X.diff.police + (roam.heat >= 2.9 ? 1.5 : 0)) / 3); const a = trail[Math.floor(p.k)] || [e.x, e.z]; if (Math.hypot(a[0] - e.x, a[1] - e.z) > 0.5) e.a = Math.atan2(a[0] - e.x, a[1] - e.z); e.x += (a[0] - e.x) * Math.min(1, dt * 4); e.z += (a[1] - e.z) * Math.min(1, dt * 4);
-    const end = (msg, fine) => { roam.actors.splice(roam.actors.indexOf(e), 1); roam.patrol = null; roam.heat = 0; cool = fine ? 0 : 9; let seized = false; if (fine) { const b = X.drive && X.drive.busted(); if (b) { fine = b[0]; msg = b[1]; seized = true; } G.money = Math.max(0, G.money - fine); X.audio.play('fail'); }
+    const end = (msg, fine) => { roam.actors.splice(roam.actors.indexOf(e), 1); roam.patrol = null; roam.heat = 0; cool = fine ? 0 : 9; let seized = false; if (fine) { const b = (X.drive && X.drive.busted()) || (X.rares && X.rares.busted()); if (b) { fine = b[0]; msg = b[1]; seized = true; } G.money = Math.max(0, G.money - fine); X.audio.play('fail'); } else if (X.rares) X.rares.cleared();
       if (msg) { if (fine) X.ui.alert('Police', seized ? 'Interpellé !' : 'Amende !', msg, '− ' + fine + ' €'); else X.say(null, msg, 4200); }            // an arrest is announced big, centred
       X.bus.emit('chase', { on: false }); X.save(); };
     roam.calm = () => { if (roam.patrol) end('', 0); cool = 0; };
     if (busy) return end('La patrouille a mieux à faire.', 0);
     if (inside || foot.sit) { p.hide += dt; if (p.hide > 5) return end('Planqué. La patrouille est passée sans te voir.', 0); } else p.hide = 0;
     if (gap > 105) { p.ok += dt; if (p.ok > 3.5) { G.stat.lost = (G.stat.lost || 0) + 1; return end(hot ? 'Semé… pour l’instant. D’autres patrouilles te cherchent.' : 'Semé. Fais-toi oublier un moment.', 0); } } else p.ok = 0;
+    /* twenty seconds of chase without a catch: they give up for good, and whatever they were after (a stolen car too) is forgotten */
+    if (p.t > CHASE && !(p.sus > 0)) { G.stat.lost = (G.stat.lost || 0) + 1; if (X.drive) X.drive.wanted = 0; return end('Vingt secondes qu’ils te courent après : la patrouille abandonne. Tu es tranquille.', 0); }
     if (gap < 7 && p.t > 6 && !inside && !foot.sit) { p.sus += dt; if (p.sus > 1.5) { const big = roam.heat >= 2.9, fine = Math.round((big ? 260 : 120) * X.diff.fine); G.stat.fines = (G.stat.fines || 0) + fine; return end((big ? 'Mise en danger d’autrui : ' : 'Trouble à l’ordre public : ') + fine + ' € d’amende. Circulez.', fine); } } else p.sus = 0;
   }
 
@@ -112,6 +118,7 @@ export function makeRoam(X, scene) {
     return null;
   };
   // how wanted the player is, as stars (0 to 3)
+  roam.chaseLeft = () => (roam.patrol ? Math.max(0, CHASE - roam.patrol.t) : 0);
   roam.stars = () => (roam.patrol ? Math.max(1, Math.min(3, Math.floor(roam.heat))) : roam.heat >= 1 ? Math.min(3, Math.floor(roam.heat)) : 0);
   roam.tick = (dt, busy, playing) => {
     if (playing && !busy && !foot.on && ride.v > 9 && world.kerb(ride.x, ride.z)) { const h0 = roam.heat; addHeat(dt * 0.16); if (h0 < 1 && roam.heat >= 1) X.say(null, 'Rouler sur le trottoir : on commence à te regarder de travers…', 3000, { quiet: true }); }       // riding on the pavement gets noticed

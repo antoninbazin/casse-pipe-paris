@@ -36,13 +36,14 @@ export function makeFoot(X) {
     if (foot.down > 0) { foot.down -= dt; foot.lie = foot.down > 0.5 ? Math.min(1, (foot.lie || 0) + dt * 5) : Math.max(0, foot.down * 2); if (foot.down <= 0) foot.lie = 0; return; }
     if (foot.stun > 0) foot.stun -= dt;
     if (foot.sit || foot.inside) { G.forme = Math.min(100, G.forme + dt * 4); return; }
-    const I = ride.in, carry = X.carrying(), tired = G.forme < 4, run = I.thr && !I.brk && !foot.slow && !carry && !tired, sp = foot.stun > 0 ? 0 : I.thr ? (run ? 4.9 : I.brk || foot.slow ? 2 : carry ? 2.8 : 2.6) : I.brk ? -1.5 : 0;
-    foot.v += clamp(sp - foot.v, -16 * dt, 11 * dt); foot.a -= I.steer * 2.8 * dt;
-    G.forme = clamp(G.forme + dt * (run && foot.v > 3 ? -3.2 : 3), 0, 100); foot.tired = tired;
+    const I = ride.in, carry = X.carrying(), tired = G.forme < 4, gr = X.gear ? X.gear.cur() : null, run = !gr && I.thr && !I.brk && !foot.slow && !carry && !tired, sp = foot.stun > 0 ? 0 : gr ? (I.thr && !I.brk ? gr.v : I.brk && foot.v < 0.3 ? -1.2 : 0) : I.thr ? (run ? 4.9 : I.brk || foot.slow ? 2 : carry ? 2.8 : 2.6) : I.brk ? -1.5 : 0;
+    /* on rollers, a skateboard or a kick scooter (game/gear.js): faster than running, it rolls on by itself when the thumb lets go, brakes with FREIN, and costs no breath */
+    if (gr) { foot.v += clamp(sp - foot.v, -(I.brk ? 9 : I.thr ? 5 : gr.drag) * dt, gr.acc * dt); foot.a -= I.steer * Math.max(1.5, 2.8 - Math.abs(foot.v) * 0.14) * dt; } else { foot.v += clamp(sp - foot.v, -16 * dt, 11 * dt); foot.a -= I.steer * 2.8 * dt; }
+    foot.glide = gr ? 1 : 0; G.forme = clamp(G.forme + dt * (run && foot.v > 3 ? -3.2 : 3), 0, 100); foot.tired = tired;
     const dx = Math.sin(foot.a) * foot.v * dt, dz = Math.cos(foot.a) * foot.v * dt, c0 = traffic.probe(foot.x, foot.z, 0.2), hit = (x, z) => world.hit(x, z, 0.35) || (!c0 && traffic.hit(x, z, 0.25));       // a car that stops on top of the walker must not trap them
     if (c0 && c0.kind === 'veh' && c0.o.v > 3) foot.knock('car');
     if (!hit(foot.x + dx, foot.z + dz)) { foot.x += dx; foot.z += dz; } else if (!hit(foot.x + dx, foot.z)) foot.x += dx; else if (!hit(foot.x, foot.z + dz)) foot.z += dz; else foot.v = 0;
-    foot.y += (world.kerb(foot.x, foot.z) - foot.y) * Math.min(1, dt * 12); const p0 = foot.ph; foot.ph += Math.abs(foot.v) * dt * 4.4; if (Math.floor(foot.ph / Math.PI) !== Math.floor(p0 / Math.PI) && Math.abs(foot.v) > 1.5) X.audio.play(foot.v > 3 ? 'step' : 'stepSoft');
+    foot.y += (world.kerb(foot.x, foot.z) + (gr ? gr.lift : 0) - foot.y) * Math.min(1, dt * 12); const p0 = foot.ph; foot.ph += Math.abs(foot.v) * dt * (gr ? 0.9 : 4.4); if (!gr && Math.floor(foot.ph / Math.PI) !== Math.floor(p0 / Math.PI) && Math.abs(foot.v) > 1.5) X.audio.play(foot.v > 3 ? 'step' : 'stepSoft');
   };
   return foot;
 }

@@ -27,7 +27,7 @@ export const PLACES = {
   trocaPl: ['Place du Trocadero et du 11 Novembre 1918', -620, 1250], doumer: ['Avenue Paul Doumer', -700, 1350], mandel: ['Avenue Georges Mandel', -1100, 1150], muette: ['Rue de la Pompe', -1500, 1500], lannes: ['Boulevard Lannes', -1900, 1100],
   dauphine: ['Avenue Foch', -920, 180], pologne: ['Avenue de Pologne', -1700, 400], sablons: ['Boulevard Maillot', -1500, -500], neuilly: ['Avenue Charles de Gaulle', -1600, -900], pershing: ['Boulevard Pershing', -700, -900],
   champerret: ['Place de la Porte de Champerret', -300, -1500], levallois: ['Rue Anatole France', -800, -2000], wagramPl: ['Avenue de Wagram', 600, -1300], monceau: ['Boulevard de Courcelles', 1020, -650], villiers: ['Boulevard des Batignolles', 1600, -900],
-  legendre: ['Rue Legendre', 1900, -1700],
+  legendre: ['Rue Legendre', 1900, -1700], ternesPl: ['Place des Ternes', 253, -489],
 };
 // The places above that lie outside the first quarter: where a long delivery or a far taxi fare can end.
 export const FAR = ['concorde', 'royale', 'madeleine', 'haussmann', 'rome', 'marigny', 'grandPalais', 'almaPl', 'newYork', 'orsay', 'tourEiffel', 'bouvard', 'rapp', 'kennedy', 'passy', 'trocaPl', 'doumer', 'mandel', 'muette', 'lannes', 'dauphine', 'pologne', 'sablons', 'neuilly', 'pershing', 'champerret', 'levallois', 'wagramPl', 'monceau', 'villiers', 'legendre'];

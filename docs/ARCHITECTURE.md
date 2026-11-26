@@ -294,3 +294,29 @@ Pendant qu'on tient GAZ sur la moto, `#gas` porte les classes `hold` et `lift` (
 La caméra casque (`main.js`, vue `ride`) suit la vraie tête du pilote pendant une roue arrière (`bike.rider.matrixWorld`) : la moto bascule dans le groupe `tilt`, pas dans la racine `bike.group`.
 
 Note de fusion (phase 10) : cette section vient du cousin d'Anto, qui a refait l'interface sur la version d'avant la grande carte. Sur la carte du téléphone à deux échelles (`game/phone.js`), la pastille « Ma moto » est ramenée sur le bord du cadre quand la moto est hors du cadre. Tests : `test/interface.mjs`.
+
+## Phase 11 (26/11, soir) — métro, taxi, glisse, motos rares, grandes virées, patrouille de vingt secondes
+
+### Se déplacer sans la moto (`content/moves.js`, `game/moves.js`, `game/gear.js`)
+- `content/moves.js` : `STATIONS` (26 vraies stations : identifiant, nom, latitude, longitude ; converties en mètres depuis l'Arc), `TICKET` (2 €), `TAXI` (`base` + `per100` par 100 m de route), `FETCH` (20 €, faire venir sa moto), `GEAR` (rollers, skate, trottinette : vitesse `v`, reprise `acc`, frein naturel `drag`, cachette `at`, indice `hint`). Ajouter une station ou un objet : une ligne.
+- `game/moves.js` → `X.moves` : `pave(x, z, R, clear)` (un bout de trottoir libre près d'un point : sert aux bouches, au taxi, aux cachettes) ; `stations` (bouche posée sur le trottoir le plus proche, dessinée en `InstancedMesh`) ; `offer()` (pastille « Prendre le métro » à pied à moins de 4 m) ; `metro(s)` (carte des stations, la plus proche d'abord) ; `go(de, vers)` ; `fare(x, z)` et `taxi(x, z)` (vers le repère posé sur la carte du téléphone, refusé à moins de 150 m) ; `canFetch()` / `fetch()` (la moto amenée sur la chaussée à moins de 90 m). Règle commune `blocked()` : pas dans une boutique, pas au volant d'un véhicule pris, pas à terre, et pendant une mission seulement si l'étape en cours est `foot`.
+- `game/gear.js` → `X.gear` : ce qui est trouvé est dans `G.wheels` (et non `G.gear`, qui est la liste des blousons et casques). `next()` (touche B ou pastille) passe de l'un à l'autre puis à la marche ; `cur()` rend l'objet chaussé, ou rien dès qu'on ne peut plus rouler (boutique, chaise, à terre, bras chargés). `game/foot.js` lit `cur()` : vitesse `v`, pas de fatigue, glisse (`foot.glide`), FREIN freine puis recule au pas.
+- La marche n'est plus limitée à 400 m de la moto (`afoot()` dans `game.js`) : une partie reprise remet le joueur à pied là où le métro l'a laissé.
+- Sur le trottoir, une moto rare à prendre ou une bouche de métro passent avant « Parler au passant » (`hud()` dans `game.js`), sauf pendant une étape où il faut démarcher les passants.
+
+### Motos (`content/bikes.js`, `engine/moto.js`, `game/rares.js`, `game/screens.js`)
+- `BIKES` : 7 motos de série, 5 pièces de collection (`rare: 1`, chacune son modèle dans `MODELS` : `retro`, `cafe`, `bobber`, `scrambler`, `endurance`, dérivés d'un modèle de série par `variant(base, {...})`), et les 20 motos rares des rues (table `STREET` : nom, modèle, peinture, finition, jantes, selle, accessoires, adresse → `{ street, where, look }`). `MODEL_IDS` (`content/custom.js`) ne fait que s'allonger : son rang part dans les messages du salon.
+- `game/custom.js` : `spec(id)` prend la livrée `look` d'une moto des rues comme valeurs de départ ; le joueur peut la repeindre ensuite.
+- `game/rares.js` → `X.rares` : `list` (garée sur le trottoir de la rue la plus proche de son adresse), modèle 3D fabriqué à moins de 240 m et libéré au-delà de 340 m (avec l'événement `dispose`), `offer()` (« Voler « nom » », à pied, hors mission), `steal(r)`, puis c'est la patrouille qui tranche : `busted()` (150 €, la moto retourne dans sa rue, le joueur retrouve la précédente) ou `cleared()` (gardée).
+- `game/screens.js` : dans « Pilote & moto » (`studio('moto')`), « Ta moto · n au garage » change de moto et « Acheter une autre moto… » ouvre le catalogue (`dealer`), qui range les cinq pièces de collection sous leur titre ; les motos des rues n'y sont jamais.
+- Garages et boutiques de moto (`SHOPS`, `content/world.js`) : Lélé, Étoile Motos, et quatre nouveaux (`garage2` à `garage5` : Batignolles, Passy, Neuilly, Champ-de-Mars). Entrée de carte `open: 'paint'` = le même atelier de personnalisation, avec retour au comptoir. `doorOf(p)` (`game/roam.js`) cherche la porte jusqu'à 40 m le long de la rue quand la façade d'en face n'en offre pas.
+
+### Grandes virées (`content/grand.js`)
+Dix missions de 8 à 11 étapes, écrites comme les autres (`build: () => [étapes]`), avec en plus `at` (le lieu de leur halo ✪), `grand: 1`, et pour l'une `walk: 1` (aucun véhicule : le pilote descend dès le début, remonter est refusé, métro et taxi restent ouverts). Proposées à partir du chapitre 2 tant qu'elles ne sont pas faites (`missions.js`, type 6) ; la carrière les liste (GPS vers le halo, ou rejouer). En ajouter une : une entrée dans `GRAND`.
+
+### La patrouille abandonne (`game/roam.js`, `game/steps.js`)
+`CHASE = 20` dans les deux fichiers. En balade : au bout de vingt secondes sans avoir rattrapé le joueur, la patrouille disparaît, les étoiles tombent à zéro et l'avis de recherche d'un véhicule volé est levé (`roam.chaseLeft()` alimente le compte à rebours de l'objectif). En mission : une étape `chase: true` (police) est gagnée de la même façon ; `chase: 'gang'` et `chaser` (les bandes, les hommes de main) ne lâchent pas.
+
+### Divers
+- `X.side(p, false)` (`game.js`) : sur un trottoir étroit, le point à pied se rapproche de la bordure au lieu de finir dans le mur.
+- Tests : `test/bot.mjs` (le joueur automatique de `career.mjs`, partagé), `test/grand.mjs` (18), `test/moves.mjs` (44), `test/garage.mjs` (40).

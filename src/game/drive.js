@@ -19,7 +19,7 @@ export function makeDrive(X) {
   };
   D.take = t => {
     if (!t || D.cur) return; let e = t.e;
-    if (!e) { const i = traffic.take(t.o); if (!i) return; e = X.vehicle(i.key, i.x, i.z, i.a); e.col = i.col; e.kind = KIND[i.key]; D.actors.push(e); D.wanted = WANTED; X.roam.addHeat(3); X.say(null, 'Tu prends ' + WORDS[e.kind][0] + '. Quelqu’un a vu, la police est prévenue : sème-la pendant ' + Math.round(WANTED / 60 * 10) / 10 + ' minutes, ou abandonne le véhicule.', 6500); X.bus.emit('alarm', { x: e.x, z: e.z }); }
+    if (!e) { const i = traffic.take(t.o); if (!i) return; e = X.vehicle(i.key, i.x, i.z, i.a); e.col = i.col; e.kind = KIND[i.key]; D.actors.push(e); D.wanted = WANTED; X.roam.addHeat(3); X.say(null, 'Tu prends ' + WORDS[e.kind][0] + '. Quelqu’un a vu, la police est prévenue : tiens vingt secondes sans te faire rattraper et elle laisse tomber, ou abandonne le véhicule.', 6500); X.bus.emit('alarm', { x: e.x, z: e.z }); }
     else D.left.splice(D.left.indexOf(e), 1);
     D.home = { x: ride.x, z: ride.z, a: ride.a, y: world.kerb(ride.x, ride.z), v: 0, lean: 0, steer: 0, pitch: 0, bump: 0 };
     Object.assign(ride, { x: e.x, z: e.z, a: e.a, v: 0, lean: 0, steer: 0, down: null, prof: PROFILE[e.kind] }); ride.ev.length = 0;

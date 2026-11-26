@@ -257,7 +257,7 @@ export function makeTraffic(D, world, scene, segs, opt = {}) {
       // people
       let n = 0, nb = 0;
       const drawPed = p => {
-        const s = p.s, lie = p.lie || 0, sit = p.sit ? 1 : 0, sw = lie || sit ? 0 : Math.sin(p.ph); Q.setFromAxisAngle(Yax, p.a); if (lie) Q.multiply(Q2.setFromAxisAngle(Xax, -1.5 * lie));
+        const s = p.s, lie = p.lie || 0, sit = p.sit ? 1 : 0, sw = lie || sit ? 0 : Math.sin(p.ph) * (p.glide ? 0.3 : 1); Q.setFromAxisAngle(Yax, p.a); if (lie) Q.multiply(Q2.setFromAxisAngle(Xax, -1.5 * lie));
         Mr.compose(Pv.set(p.x, p.y + (lie ? 0.2 * lie : Math.abs(sw) * 0.02) - sit * 0.4 * s, p.z), Q, V.set(s, s, s)); P.torso.setMatrixAt(n, Mr); P.head.setMatrixAt(n, Mr); P.torso.setColorAt(n, p.top); P.head.setColorAt(n, p.skin); if (p.bag) { P.bag.setMatrixAt(nb, Mr); P.bag.setColorAt(nb++, p.leg); }
         for (const sd of [-1, 1]) { const i2 = n * 2 + (sd > 0 ? 1 : 0);
           Ml.compose(Pv.set(0.085 * sd, 0.87, 0), Q2.setFromAxisAngle(Xax, sit ? -1.45 : sw * 0.55 * sd), S1); M4.multiplyMatrices(Mr, Ml); P.leg.setMatrixAt(i2, M4); P.leg.setColorAt(i2, p.leg);
