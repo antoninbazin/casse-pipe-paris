@@ -83,6 +83,15 @@ ok('the Career card asks before starting over, and « Non » keeps the game', rs
 ok('« Oui » starts the career again: nothing done, 80 €, the whole slate, the pseudo kept and offered again', rs.card === 'story' && rs.pre === 'Anto' && rs.done === 0 && rs.money === 80 && rs.debt === 12000 && rs.chap === 0 && rs.name === 'Anto' && Object.keys(rs.saved).length === 0, JSON.stringify(rs));
 await ev(() => { T.go(); T.tick(5); __cp2.game.start('c1_qg'); T.skip(99); T.go(); T.go(); T.tick(3); });
 await load();
-const rt = await ev(() => { const b = document.getElementById('bNew'), had = __cp2.game.G.done.c1_qg; b.click(); const sure = b.textContent, still = __cp2.game.G.done.c1_qg; b.click(); return { had, sure, still, done: Object.keys(__cp2.game.G.done).length, card: __cp2.game.modal && __cp2.game.modal.kind, intro: document.getElementById('intro').hidden }; });
-ok('the title screen starts over too, after a second tap', rt.had === 1 && /encore pour confirmer/.test(rt.sure) && rt.still === 1 && rt.done === 0 && rt.card === 'story' && rt.intro, JSON.stringify(rt));
+// two quick taps on the title button used to wipe the career: it now asks on a card whose default is « non », and what it wipes is kept aside
+const rt = await ev(() => { const g = __cp2.game, b = document.getElementById('bNew'), had = g.G.done.c1_qg; b.click(); const card = g.modal && g.modal.kind, txt = document.getElementById('modalC').textContent; b.click(); const still = g.G.done.c1_qg, def = document.querySelector('#modalC .mbtn.go').textContent; T.go(); const kept = g.G.done.c1_qg, closed = !g.modal;
+  b.click(); [...document.querySelectorAll('#modalC .mbtn')].find(q => /Oui, recommencer/.test(q.textContent)).click(); return { had, card, ask: /Recommencer depuis le début/.test(txt), still, def, kept, closed, done: Object.keys(g.G.done).length, after: g.modal && g.modal.kind, intro: document.getElementById('intro').hidden, bak: !!localStorage.getItem('cp2-save2.bak') }; });
+ok('the title screen asks before starting over: two taps on the button wipe nothing, « non » is the default', rt.had === 1 && rt.card === 'career' && rt.ask && rt.still === 1 && /Non, je garde/.test(rt.def) && rt.kept === 1 && rt.closed, JSON.stringify(rt));
+ok('« oui » starts over, and the career wiped is kept aside', rt.done === 0 && rt.after === 'story' && rt.intro && rt.bak, JSON.stringify(rt));
+await load();
+const rb = await ev(() => { const b = document.getElementById('bBack'); return { shown: !b.hidden, text: b.textContent, done: Object.keys(__cp2.game.G.done).length }; });
+ok('back on the title screen: « Récupérer la partie effacée » says what it holds', rb.shown && /Récupérer la partie effacée \(chapitre 1, 1 mission\)/.test(rb.text) && rb.done === 0, JSON.stringify(rb));
+await Promise.all([p.waitForNavigation({ timeout: 60000 }).catch(() => {}), ev(() => { document.getElementById('bBack').click(); })]); await p.waitForFunction(() => window.__cp2, null, { timeout: 180000 });
+const rc = await p.evaluate(() => ({ done: __cp2.game.G.done.c1_qg, back: document.getElementById('bBack').hidden, go: document.getElementById('go').textContent, bak: localStorage.getItem('cp2-save2.bak') }));
+ok('one tap brings the wiped career back', rc.done === 1 && rc.back && rc.go === 'Continuer' && rc.bak === null, JSON.stringify(rc));
 console.log(out.join('\n')); console.log(errs.length ? 'ERRORS:\n' + errs.slice(0, 6).join('\n') : 'no page errors'); await b.close(); srv.kill();

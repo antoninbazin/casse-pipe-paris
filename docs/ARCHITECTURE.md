@@ -320,3 +320,36 @@ Dix missions de 8 à 11 étapes, écrites comme les autres (`build: () => [étap
 ### Divers
 - `X.side(p, false)` (`game.js`) : sur un trottoir étroit, le point à pied se rapproche de la bordure au lieu de finir dans le mur.
 - Tests : `test/bot.mjs` (le joueur automatique de `career.mjs`, partagé), `test/grand.mjs` (18), `test/moves.mjs` (44), `test/garage.mjs` (40).
+
+## Phase 12 (27/11) — retours des joueurs : la poignée, les radars, les poursuites, les échecs, le ciel, la vie de rue
+
+### La poignée de gaz (`engine/ride.js`)
+- `S.eng` : le régime du moteur (compte-tours, son) ; `S.rpm` reste le régime que donne le rapport engagé. `S.flare` : la montée de régime à chaque ouverture des gaz (elle retombe en une fraction de seconde).
+- À l'arrêt, les `BLIP` premières secondes de gaz (0,17 s) ne font que monter le régime (embrayage encore débrayé : un « coup de gaz ») ; au-delà l'embrayage patine (`slip`) et tient le moteur dans son couple en première.
+- Courbe de couple `tq` : creuse en bas, pleine au milieu, plus faible à la zone rouge (les véhicules à un seul rapport gardent l'ancienne).
+- `S.limit` (m/s, 0 = aucun) : vitesse que la moto ne dépasse pas ; au-dessus, elle ralentit toute seule. Posé par `game/spots.js`.
+
+### Radars (`game/spots.js`)
+`S.ahead` = le radar devant sur cette route à moins de `WARN` (200 m), avec sa distance : annoncé une fois par approche (fort au-dessus de `FAST`), affiché à côté de la vitesse (`#lim`, mis à jour dans `main.js`). Option « Limiteur radar » (`G.lim`, touche L, `X.limiter()`) : `ride.limit = LIMIT` tant que le radar est devant et jusqu'à 22 m après. Suspendu pendant une étape de mission qui demande de se faire flasher.
+
+### Poursuites (`game/steps.js`, `game/roam.js`)
+`SHAKE` = 70 m d'avance pendant 2,5 s pour semer ; abandon au bout de `CHASE` = 20 s (police) ou `GANG` = 30 s (bandes, hommes de main). Les poursuivants des missions ralentissent de 8 % par échec à la même étape (`M.ease`, trois fois au plus) et n'approchent pas un pilote à terre. La patrouille de balade part 45 m derrière, roule moins vite qu'avant, et son départ (semée ou lassée) lève aussi l'avis de recherche.
+
+### Échec d'une étape (`game/missions.js`, `game/screens.js`)
+- `lose(why)` (une étape a mal tourné) ≠ `fail(why)` (le joueur abandonne ; c'est aussi ce qu'appellent les tests).
+- `lose` garde le point de reprise de l'étape (`G.cp`) et l'endroit où elle a commencé (`G.at`) dans la sauvegarde tant que la carte « Mission ratée » (`screens.failed`) est ouverte : « Reprendre à cette étape » → `X.putBack(at)` puis `start(def, cp)` ; « Passer cette étape » à partir du deuxième échec (`fails[id:étape]`, compté pour la session) ; « Abandonner » efface le point de reprise. Les missions non reprenables (course entre potes, chrono, imprévu de rue) gardent l'ancien comportement.
+
+### Sauvegarde (`core/save.js`, `main.js`)
+`store.ok` (faux si l'écriture a échoué : le jeu le dit), `store.backup()` avant toute remise à zéro (clé `.bak`), `game.spare` / `game.recover()` → bouton « Récupérer la partie effacée » de l'écran titre. « Recommencer la carrière » ouvre une carte de confirmation (« non » par défaut) au lieu du double appui. `navigator.storage.persist()` est demandé au premier démarrage.
+
+### Ciel (`main.js`, `game/game.js`)
+- `setDay(heure, lent, pluie)` : `lent` = `true` (glissement de `GLIDE` = 80 s) ou un nombre de secondes. Pendant un glissement, la lumière d'ambiance (PMREM) est redessinée toutes les `ENV_EVERY` = 5 s, en `ENV` = 128 px par face, dans la même texture (`envRT`) : plus d'allocation ni de gros recalcul au changement.
+- Au démarrage, une image est rendue en nuit pluvieuse derrière l'écran de chargement : tout ce que la nuit et la pluie demandent au processeur graphique est prêt avant de jouer.
+- `HOURS` (game.js) : un jour entier dure environ quarante minutes ; une averse toutes les dix minutes au plus, annoncée par un glissement de 45 s. Une mission qui impose une heure l'amène en 8 s et la rend en 30 s.
+
+### Vie de rue (`content/street.js`, `game/street.js`)
+- `ODD` : 26 personnages. Chacun a un lieu (`at`), une tenue, un accessoire (`prop`, modèles dans `PROPS`), une phrase lancée au passage (`hail`) et une fonction `talk(c)` qui construit ses cartes avec le petit vocabulaire `c.ask / c.tell / c.pay / c.earn / c.give / c.foil / c.job / c.hint / c.move…` (liste en tête de `content/street.js`). En ajouter un : une entrée.
+- `X.street` : `odd`, `bills` (60 billets cachés + ceux, éphémères, d'un sac perdu), `balloons` (30), `crates` (16, reviennent après 7 à 11 min), `booths` (7 cabines qui sonnent : `DARES`), `pianos`, `photos`. `offer()` donne l'action à pied (branchée dans `hud()` après les motos rares et le métro) ; `tick(dt, playing, free)` ramasse, éclate, fait sonner, et déclenche de temps en temps `happen('cash' | 'ufo' | 'fire')` ; `shots(x, z)` joue des coups de feu (appelé par l'imprévu « braquage » de `content/activities.js`) ; `people(out)` ajoute les personnages proches à ceux que `traffic` dessine ; `stats()` pour le téléphone ; `reset()` pour une nouvelle carrière.
+- Placement : `stand(x, z)` = le bout de trottoir libre le plus proche, à l'écart des bouches de métro, motos rares, portes de boutiques et de ce qui est déjà posé. Billets, ballons et caisses sont tirés d'un générateur à graine fixe (les mêmes endroits pour tout le monde), quelques-uns par image après le démarrage (`settle()` pose tout d'un coup, pour les tests).
+- Sauvegarde : `G.street` = `{ met, f, n, inv, cash, pop, at, foil, fooled, crates, ufo, dares }`.
+- Tests : `test/feel.mjs` (29), `test/retry.mjs` (19), `test/street.mjs` (55).

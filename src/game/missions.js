@@ -56,7 +56,7 @@ export function makeMissions(X, C) {
     if (i >= M.steps.length) return end(true);
     const par0 = M.par, st = M.steps[i], p = st.at ? { x: st.at[0], z: st.at[1], a: 0, name: st.name || 'Passage' } : st.scene || (!st.to && (st.stunt || st.flash || st.tail)) ? { x: me.x, z: me.z, a: me.a, name: st.name || '' } : PL[st.to] || PL.qg, T = { x: p.x, z: p.z, a: p.a || 0, name: st.name || p.name };
     if (st.foot) { const q = (st.sit && X.roam.terraceAt(st.to)) || X.standAt(p, st.door); T.x = q.x; T.z = q.z; T.a = q.a; }
-    Object.assign(M, STEP0(), { i, st, T, goal: GOALS[goalOf(st)], mods: modsOf(st) });
+    Object.assign(M, STEP0(), { i, st, T, goal: GOALS[goalOf(st)], mods: modsOf(st), ease: fails[M.def.id + ':' + i] || 0 });
     if (st.scene) { /* a scene changes nothing to who sits where */ } else if (st.veh) X.drive.job(st.veh); else X.drive.endJob(!st.foot);                    // a vehicle lent for this step; given back when the next one is not at its wheel
     const R = nav.route(me.x, me.z, T.x, T.z);
     M.limit = (st.limit ? st.limit + (st.stunt || st.flash ? 0 : Math.max(0, R.len - 400) / 9) : st.timed ? 14 + R.len / 8.2 * st.timed : st.fuelTight || st.fuel ? 30 + R.len / 6 : 0) * (st.stunt || st.flash ? 1 : X.diff.time);          // a fixed limit is meant from the place: the ride to it, when it is far, is added
@@ -70,11 +70,20 @@ export function makeMissions(X, C) {
     G.cp = savable(M.def) ? { id: M.def.id, key: M.key, i, flags: Object.assign({}, M.flags), t: Math.round(X.clock() - M.t0), cr: M.crashes, par: Math.round(par0) } : null; X.keep(!!G.cp);
   }
   function done() { if (!M) return; const st = M.st; X.audio.play('pick'); if (st.done) X.say(M.def.from, st.done, 6000); step(M.i + 1); }
-  function end(ok, why) {
-    leave(); const def = M.def, t = X.clock() - M.t0, crashes = M.crashes, par = M.par; X.clearActors(); goal.visible = false; M = null; X.ui.mission = null; X.drive.endJob(false);
+  // A failure does not send the player back to the first step: the card that follows offers the step again from where it began
+  // (the checkpoint written when it started), and from the second failure at the same step, a way round it. quit: the player gave up.
+  const fails = {};
+  function end(ok, why, quit) {
+    leave(); const def = M.def, t = X.clock() - M.t0, crashes = M.crashes, par = M.par, cp0 = !ok && !quit && G.cp && G.cp.id === def.id ? Object.assign({}, G.cp) : null, at0 = G.at ? JSON.parse(JSON.stringify(G.at)) : null, nSteps = M.steps.length, goal0 = goalOf(M.st); X.clearActors(); goal.visible = false; M = null; X.ui.mission = null; X.drive.endJob(false);
     X.bus.emit('mission:end', { def, ok }); if (def.tod || def.wx != null) X.bus.emit('tod', { to: null }); G.cp = null;
     if (def.party) { X.keep(); return refresh(); }                   // a race between friends: the party module does the counting
-    if (!ok) { X.audio.play('fail'); X.say(def.from, why || 'Mission ratée.', 7000); X.say(null, 'Mission ratée. Le halo reste là : tu peux la retenter.', 5000, { quiet: true }); X.keep(); return refresh(); }
+    if (!ok) { X.audio.play('fail');
+      if (!cp0) { X.say(def.from, why || 'Mission ratée.', 7000); X.say(null, quit ? 'Mission abandonnée. Le halo reste là : tu peux la reprendre.' : 'Mission ratée. Le halo reste là : tu peux la retenter.', 5000, { quiet: true }); X.keep(); return refresh(); }
+      const k = def.id + ':' + cp0.i, tries = fails[k] = (fails[k] || 0) + 1, again = (cp, back) => { if (M) return; G.cp = null; if (back && at0) X.putBack(at0); start(def, cp); };
+      /* while the card is up the save still holds the step and the place where it began: a page closed (or thrown out by the phone) at
+         that moment comes back to the step, not to the start of the mission */
+      G.cp = cp0; if (at0) G.at = at0; X.save(); refresh();
+      return X.screens.failed({ def, why: why || 'Mission ratée.', i: cp0.i, n: nSteps, tries, chase: goal0 === 'chase', retry: () => again(cp0, true), skip: tries >= 2 && cp0.i < nSteps - 1 ? () => again(Object.assign({}, cp0, { i: cp0.i + 1, cr: (cp0.cr | 0) + 2 }), false) : null, quit: () => { G.cp = null; X.keep(); } }); }
     const again = !!G.done[def.id], medal = def.trial ? (t <= par ? 3 : t <= par * 1.25 ? 2 : 1) : crashes === 0 && t <= par ? 3 : t <= par * 1.4 && crashes <= 1 ? 2 : 1, clean = G.clean > 0 ? 1.1 : 1, best = G.best[def.id], record = def.trial && (!best || t < best);
     const pay = Math.round(Math.max(def.reward * 0.2, def.reward * (again ? 0.5 : 1) * (1 + (medal - 1) * 0.125) * clean - crashes * 15)), xp = again ? Math.round(xpOf(def) / 3) : xpOf(def), lv0 = X.level();
     const slate = def.debt && !again ? Math.min(G.debt || 0, def.debt) : 0; if (slate) G.debt -= slate;
@@ -83,7 +92,7 @@ export function makeMissions(X, C) {
     X.audio.play('ok'); X.bus.emit('mission:won', { def, medal, pay, x: me.x, z: me.z }); X.keep(true); refresh();
     X.screens.result({ def, medal, t, par, crashes, pay, xp, again, record, best, slate, debt: G.debt, clean: clean > 1, rank: X.level() !== lv0 ? X.level() : '', next: () => { if (fin) X.screens.ending(fin, () => { if (up) X.screens.story(G.chap); }); else if (up) X.screens.story(G.chap); } });
   }
-  const fail = why => { if (M) end(false, why); };
+  const lose = why => { if (M) end(false, why); }, fail = why => { if (M) end(false, why, true); };          // lose: a step went wrong (the card offers it again); fail: the player gives up
   // a mission won in a friend's crew (game/coop.js): the same pay as a first time, and it counts in this career too.
   // An activity only moves on when its level was the one in reach; a generated job leaves the player's own list alone.
   function credit(id, medal) {
@@ -96,10 +105,10 @@ export function makeMissions(X, C) {
 
   function tick(dt, bang) {
     const st = M.st; M.stepT += dt; M.bang = bang;
-    if (M.limit && M.stepT > M.limit) return fail(M.def.late || C.LATE[M.def.id] || (st.fuelTight || st.fuel ? 'Panne sèche. Tu pousses.' : 'Trop tard.'));
+    if (M.limit && M.stepT > M.limit) return lose(M.def.late || C.LATE[M.def.id] || (st.fuelTight || st.fuel ? 'Panne sèche. Tu pousses.' : 'Trop tard.'));
     M.needVeh = !!st.veh && !(X.drive.cur && X.drive.cur.job); if (M.needVeh) return;                 // the step is done at the wheel of the lent vehicle: nothing counts until the player is back in it
-    for (const k of M.mods) { const r = MODS[k].tick && MODS[k].tick(X, M, st, dt); if (typeof r === 'string') return fail(r); if (!M || M.st !== st) return; }
-    const r = M.goal.tick && M.goal.tick(X, M, st, dt); if (typeof r === 'string') return fail(r); if (r === true && M && M.st === st) done();
+    for (const k of M.mods) { const r = MODS[k].tick && MODS[k].tick(X, M, st, dt); if (typeof r === 'string') return lose(r); if (!M || M.st !== st) return; }
+    const r = M.goal.tick && M.goal.tick(X, M, st, dt); if (typeof r === 'string') return lose(r); if (r === true && M && M.st === st) done();
   }
   // what the objective card shows under the title
   function bits() {

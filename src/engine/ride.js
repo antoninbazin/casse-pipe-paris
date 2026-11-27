@@ -62,6 +62,7 @@ export const PROFILE = {
 // Thresholds, in m/s of closing speed along the contact normal.
 export const IMPACT = { bump: 2.2, fall: 6.2, ped: 4.5 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), LOCK = { thr: 0, brk: 1, steer: 0, pull: 0, rear: 0 };
+const BLIP = 0.17;                                                  // seconds of throttle, at a standstill, before the clutch bites
 // the road speed at which gear k (of n) runs out, as a share of the top speed
 export const gearTop = (k, n) => 1.02 * Math.pow((k + 1) / n, 0.85);
 
@@ -95,7 +96,7 @@ export function makeRide(world, start) {
   const downStep = dt => {
     const d = S.down; d.t += dt; const sp = slide(Object.assign(d, { x: S.x, z: S.z }), dt, 0.55, 8.5); S.x = d.x; S.z = d.z;
     slide(d.body, dt, 0.35, 5.5); d.body.lie = Math.min(1, d.body.lie + dt * 4);
-    S.a += d.spin * dt * Math.min(1, sp / 6); S.dir = S.a; S.lean += (d.side * 1.46 - S.lean) * Math.min(1, dt * 9); S.pitch *= 1 - Math.min(1, dt * 6); S.scrape = sp > 1.5 ? sp : 0; S.rpm += (0.12 - S.rpm) * Math.min(1, dt * 5); S.gear = 0;
+    S.a += d.spin * dt * Math.min(1, sp / 6); S.dir = S.a; S.lean += (d.side * 1.46 - S.lean) * Math.min(1, dt * 9); S.pitch *= 1 - Math.min(1, dt * 6); S.scrape = sp > 1.5 ? sp : 0; S.rpm += (0.12 - S.rpm) * Math.min(1, dt * 5); S.eng = S.rpm; S.flare = 0; S.gear = 0;
     if (sp < 0.3 && Math.hypot(d.body.vx, d.body.vz) < 0.3) d.rest += dt;
     if (d.rest > 1.5 || d.t > 7) { S.down = null; S.lean = 0; S.scrape = 0; S.ev.push({ k: 'up' }); }
     const k = world.kerb(S.x, S.z); S.yk += (k - S.yk) * Math.min(1, dt * 14); S.rh = world.ramp(S.x, S.z); S.y = S.yk + S.rh;
@@ -111,12 +112,21 @@ export function makeRide(world, start) {
     if (S.shiftT > 0) S.shiftT -= dt; else if (n > 1 && !S.air) { if (S.gear < n - 1 && S.v > P.top * gearTop(S.gear, n) * (I.thr ? 0.95 : 0.72)) { S.gear++; S.shiftT = 0.13; S.ev.push({ k: 'shift', up: 1 }); } else if (S.gear > 0 && S.v < P.top * gearTop(S.gear - 1, n) * (I.thr ? 0.6 : 0.5)) { S.gear--; S.shiftT = 0.09; S.ev.push({ k: 'shift', up: 0 }); } }
     // brake and throttle held at a standstill: the rear tyre spins and smokes, and the start that follows is sharper
     if (I.brk && I.thr && S.v < 0.6 && n > 1 && !S.lock) S.burn = Math.min(4, S.burn + dt); else { if (S.burn > 0.7 && I.thr) S.boost = 1.3; S.burn = 0; } if (S.boost > 0) S.boost -= dt;
-    const rT = S.burn > 0 || (S.air && I.thr) ? 0.92 : Math.max(0.12 + 0.1 * I.thr, S.v / (P.top * gearTop(S.gear, n))); S.rpm += (Math.min(1.04, rT) - S.rpm) * Math.min(1, dt * (S.shiftT > 0 ? 22 : 12));
+    // ---- the engine under the right hand ----
+    // A tap of throttle at a standstill only revs the engine (the clutch is still in: « un coup de gaz »); held a little longer, the
+    // clutch bites and slips, which keeps the engine in its torque while the road speed catches up. Each opening of the throttle
+    // makes the revs flare for an instant. S.eng is what the engine turns at (the rev counter, the sound); S.rpm what the gear gives.
+    const gas = I.thr > 0, still = S.v < 0.25 && !S.air; S.gasT = gas ? (S.gasT || 0) + dt : 0;
+    const blip = n > 1 && gas && still && !I.brk && S.gasT < BLIP && !S.burn, road = S.v / (P.top * gearTop(S.gear, n)), slip = n > 1 && gas && S.gear === 0 && !S.air && road < 0.44;
+    if (gas && !S.wasGas) S.flare = Math.min(0.5, (S.flare || 0) + (still ? 0.3 : 0.22 * (1 - Math.min(1, S.rpm) * 0.7))); S.wasGas = gas; S.flare = Math.max(0, (S.flare || 0) - dt * (gas ? 0.9 : 3));
+    const rT = S.burn > 0 || (S.air && I.thr) ? 0.92 : blip ? 0.62 : Math.max(0.12 + 0.1 * I.thr, road, slip ? 0.44 : 0); S.rpm += (Math.min(1.04, rT) - S.rpm) * Math.min(1, dt * (S.shiftT > 0 ? 22 : blip ? 26 : gas ? 16 : 9));
+    S.eng = Math.min(1.06, S.rpm + S.flare * (1 - 0.5 * Math.min(1, S.rpm)));
     // ---- speed ----
     if (S.air) S.v = Math.max(0, S.v - 0.06 * S.v * dt);
     else {
-      const env = Math.max(0, 1 - Math.pow(S.v / P.top, 1.6)), tq = 0.84 + 0.24 * Math.sin(Math.PI * Math.min(1, S.rpm));
-      const acc = I.thr * P.acc * kA * env * tq * (S.shiftT > 0 ? 0.2 : 1) * (S.boost > 0 ? 1.22 : 1), brk = (I.brk * (P.two ? 12 : 10) * (own ? S.kBrk || 1 : 1) + rear * (P.two ? 5 : 6.5)) * (1 - 0.2 * wet);
+      const env = Math.max(0, 1 - Math.pow(S.v / P.top, 1.6)), tq = n > 1 ? 0.74 + 0.44 * Math.sin(Math.PI * Math.min(1, S.rpm)) : 0.84 + 0.24 * Math.sin(Math.PI * Math.min(1, S.rpm));          // a power band: weak at the bottom, strong in the middle, fading at the red line (a bicycle has no such thing)
+      const cap = S.limit > 0 && !S.air ? S.limit : 0, held = blip || (cap && S.v >= cap);                           // the clutch still in, or the limiter holding the speed
+      const acc = (held ? 0 : I.thr * P.acc * kA * env * tq * (1 + 0.8 * S.flare) * (S.shiftT > 0 ? 0.2 : 1) * (S.boost > 0 ? 1.22 : 1)) - (cap && S.v > cap + 0.4 ? Math.min(7, (S.v - cap) * 3) : 0), brk = (I.brk * (P.two ? 12 : 10) * (own ? S.kBrk || 1 : 1) + rear * (P.two ? 5 : 6.5)) * (1 - 0.2 * wet);
       const drag = 0.35 + 0.012 * S.v + (I.thr || n < 2 ? 0 : 0.9 * S.rpm);                    // rolling, air, and the engine holding the bike back off the throttle
       S.v = Math.max(0, S.v + (acc - brk - (S.v > 0.05 ? drag : 0)) * dt); if ((I.brk || rear) && S.v < 0.3) S.v = 0;
     }

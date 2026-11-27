@@ -67,15 +67,18 @@ async function boot() {
     for (const s of [sky, skyEnv]) { s.turbidity.value = o.turbidity; s.rayleigh.value = o.rayleigh; s.sunPosition.value.copy(skySun); if (s.cloudCoverage) { s.cloudCoverage.value = o.cloud; s.cloudDensity.value = 0.45 + (o.cloud - 0.42) * 0.8; } }
     light.color.copy(o.sun); light.intensity = o.power; hemi.color.copy(o.sky); hemi.intensity = o.hemi; renderer.toneMappingExposure = o.exposure; scene.fog.color.copy(o.fog); fogK = o.fogK; scene.fog.density = fogBase * fogK; scene.environmentIntensity = o.env;
     floor0.material.color.copy(floorCol).multiplyScalar(1 - 0.8 * o.night);
-    if (env) { const old = envTex; envTex = pmrem.fromScene(envScene, 0, 1, 5000).texture; scene.environment = envTex; if (old) old.dispose(); }
+    if (env) { if (!envRT) { envRT = pmrem.fromScene(envScene, 0, 1, 5000, { size: ENV }); scene.environment = envTex = envRT.texture; } else pmrem.fromScene(envScene, 0, 1, 5000, { size: ENV, renderTarget: envRT }); }          // (drawn again into the same texture: nothing is allocated, nothing rebinds)
     for (const g of glowing) g(o.lamp, o.night, o.wet, o);
   }
-  // setDay('dusk') jumps there; setDay('dusk', true) glides there in a quarter of a minute. rain: 0..1
+  // setDay('dusk') jumps there; setDay('dusk', true) glides there in GLIDE seconds, setDay('dusk', 8) in eight. rain: 0..1
+  // During a glide the light of the sky (the environment map) is drawn again every ENV_EVERY seconds, small (ENV pixels a face) and
+  // into the same texture: each step is too small to see and too cheap to feel. Nothing changes hour in a jump while the player rides.
+  const GLIDE = 80, ENV_EVERY = 5, ENV = 128; let envRT = null, skDur = GLIDE, envT = 0;
   function setDay(name, slow, rain = sk ? sk.rain : 0) {
     if (!DAYS[name] || (name === day && sk && sk.rain === rain && skT >= 1)) return; day = name; const to = hourOf(name, rain);
-    if (!slow || !sk) { skT = 1; skB = to; return applySky(to, true); } skA = sk; skB = to; skT = 0; skHalf = false;
+    if (!slow || !sk) { skT = 1; skB = to; return applySky(to, true); } skA = sk; skB = to; skT = 0; skDur = slow === true ? GLIDE : Math.max(1, +slow || GLIDE); envT = 0;
   }
-  const skyTick = dt => { if (skT >= 1) return; skT = Math.min(1, skT + dt / 14); const half = !skHalf && skT >= 0.5; if (half) skHalf = true; applySky(skT >= 1 ? skB : lerpSky(skA, skB, skT), half || skT >= 1); };
+  const skyTick = dt => { if (skT >= 1) return; skT = Math.min(1, skT + dt / skDur); envT += dt; const env = skT >= 1 || envT >= ENV_EVERY; if (env) envT = 0; applySky(skT >= 1 ? skB : lerpSky(skA, skB, skT), env); };
   setDay('day');
 
   // ---- materials ----
@@ -171,13 +174,13 @@ async function boot() {
     if (fps < 46 && dpr > 0.7) { ceil = dpr; ceilT = 25; setDpr(Math.max(0.7, dpr - (fps < 30 ? 0.3 : 0.15))); } else if (fps > 56 && dpr < Math.min(native, 1.5) && (dpr + 0.1 < ceil || ceilT < 0)) setDpr(Math.min(native, 1.5, dpr + 0.1)); };
 
   // ---- title screen ----
-  const title = () => { const has = game.hasSave, G = game.G, R = game.resume; $('go').textContent = has ? 'Continuer' : 'Nouvelle partie'; $('bNew').hidden = !has; $('bNew').textContent = 'Recommencer la carrière'; $('bNew').dataset.sure = '';
+  const title = () => { const has = game.hasSave, G = game.G, R = game.resume; $('go').textContent = has ? 'Continuer' : 'Nouvelle partie'; $('bNew').hidden = !has; $('bNew').textContent = 'Recommencer la carrière'; { const sp = game.spare; $('bBack').hidden = !sp; if (sp) $('bBack').textContent = 'Récupérer la partie effacée (' + sp.text + ')'; }
     $('sav').textContent = has ? 'Partie de ' + R.name + ' · chapitre ' + (G.chap + 1) + ' sur ' + game.CHAPTERS.length + ' · ' + Object.keys(G.done).length + ' mission(s) réussie(s) · ' + game.phone.done() + ' % du jeu. Sauvegarde automatique : tu reprends ' + (R.mission ? 'la mission « ' + R.mission + ' » à l’étape ' + R.step : 'en balade') + (R.street ? ', ' + R.street : '') + '.' : 'Douze chapitres, soixante missions, des coups en plusieurs phases pour effacer l’ardoise du bar, sept motos à personnaliser, et jusqu’à six potes dans les mêmes rues, missions comprises. La partie s’enregistre toute seule.'; };
   const play = () => { $('intro').hidden = true; $('hud').hidden = false; setView(last); if ((game.G.steer | 0) === 2) E.steer(2); /* the tilt sensor only answers to a tap */ game.begin(); };
   // the career from the very beginning again: asked twice on the title screen, and from the Career card in the game
   E.play = () => play();
   E.restart = () => { game.reset(); Object.assign(ride, { x: start.x, z: start.z, a: start.a, dir: start.a, v: 0, lean: 0 }); play(); };
-  $('go').onclick = play; $('bNew').onclick = () => { if (!$('bNew').dataset.sure) { $('bNew').dataset.sure = '1'; $('bNew').textContent = 'Tout effacer et repartir de zéro ? Touche encore pour confirmer'; return; } E.restart(); };
+  $('go').onclick = play; $('bNew').onclick = () => game.screens.restart();          /* (asked on a card of its own, « non » first: two quick taps on this button used to wipe the career) */ $('bBack').onclick = () => { if (game.recover()) location.reload(); };
   $('bNet').onclick = () => { audio.start(); game.netScreen(); }; $('bOpt').onclick = () => { audio.start(); game.options(); }; $('bLook').onclick = () => { audio.start(); game.studio('tenue'); };
   const show = { on: false, a: 0, rider: true }; E.show = on => { if (on === show.on) return; show.on = on; if (on) { show.a = ride.a + 2.3; show.rider = bike.rider.visible; show.head = bike.head.visible; bike.rider.visible = true; bike.head.visible = true; } else { bike.rider.visible = show.rider; bike.head.visible = show.head; } $('hud').style.visibility = on ? 'hidden' : ''; document.body.classList.toggle('showing', on); /* on the title screen the big title steps aside: the bike is what one came to look at */ warm = 3; };
   E.toTitle = () => { if (F.on) F.mount(); view = 'intro'; fogBase = FOG; scene.fog.density = FOG * fogK; bike.head.visible = true; $('hud').hidden = true; $('intro').hidden = false; title(); };
@@ -195,6 +198,7 @@ async function boot() {
   const lightPos = new THREE.Vector3(), texel = SH * 2 / light.shadow.mapSize.x;
   const aim = (cx, cz) => { cx = Math.round(cx / (texel * 8)) * texel * 8; cz = Math.round(cz / (texel * 8)) * texel * 8; light.target.position.set(cx, 0, cz); light.position.copy(lightPos.copy(sun).multiplyScalar(700).add(light.target.position)); light.target.updateMatrixWorld(); };
 
+  let limShown = '';
   function frame(now) {
     const raw = (now - t0) / 1000 || 0.016, dt = Math.max(0, Math.min(0.05, raw)); t0 = now; if (raw < 0.5) pace(raw); const moving = view === 'ride' || view === 'chase', me = game.me;
     if (moving) ride.step(dt);
@@ -257,17 +261,19 @@ async function boot() {
     fx.update(dt, 0);
     if (!$('hud').hidden) {
       const k = String(Math.round(ride.v * 3.6)); if ($('kmh').textContent !== k) $('kmh').textContent = k;
-      { const g = ride.down ? '–' : ride.rev ? 'R' : ride.v < 0.3 && !ride.in.thr ? 'N' : String(ride.gear + 1), r = Math.round(Math.min(1, ride.rpm) * 25) * 4; if ($('gear').textContent !== g) $('gear').textContent = g; if (r !== rpmShown) { rpmShown = r; $('rpmB').style.width = r + '%'; $('rpmB').className = r > 88 ? 'red' : r > 70 ? 'hot' : ''; } }
+      { const sp = game.X.spots, A = sp && sp.ahead, tag = A ? 'RADAR ' + Math.max(10, Math.round(A.d / 10) * 10) + ' m' : game.G.lim ? 'LIM 50' : '', cls = A ? (ride.v > sp.FAST && !ride.limit ? 'hot' : 'on') : ''; if (limShown !== tag + cls) { limShown = tag + cls; const e = $('lim'); e.hidden = !tag; e.textContent = tag; e.className = cls; } }
+      { const g = ride.down ? '–' : ride.rev ? 'R' : ride.v < 0.3 && !ride.in.thr ? 'N' : String(ride.gear + 1), r = Math.round(Math.min(1, ride.eng === undefined ? ride.rpm : ride.eng) * 25) * 4; if ($('gear').textContent !== g) $('gear').textContent = g; if (r !== rpmShown) { rpmShown = r; $('rpmB').style.width = r + '%'; $('rpmB').className = r > 88 ? 'red' : r > 70 ? 'hot' : ''; } }
       const n = world.street(me.x, me.z) || (world.kerb(me.x, me.z) ? 'Sur le trottoir' : ''); if (n && n !== shown) { shown = n; $('stN').textContent = n; }
     }
     if (moving) { focus.x = me.x; focus.z = me.z; focus.fx = Math.sin(me.a); focus.fz = Math.cos(me.a); } else { focus.x = view === 'intro' ? 0 : me.x * 0.6; focus.z = view === 'intro' ? 0 : me.z * 0.6; focus.fx = focus.fz = 0; }
     ride.parked = F.on; traffic.update(dt, focus, view === 'intro' ? null : ride, F.on && !F.inside ? F : null); game.tick(dt, view);
     // sound: how busy the street is around the listener, a few times per second
     if ((sndT -= dt) <= 0) { sndT = 0.15; let t = 0, c = 0; for (const v of traffic.veh) if (v.on) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 80) t += Math.min(1, 0.25 + v.v / 12) / (1 + (d / 13) ** 2); } for (const p of traffic.peds) if (p.on && Math.hypot(p.x - me.x, p.z - me.z) < 22) c++; snd.traffic = Math.min(1, t * 0.55); snd.crowd = Math.min(1, c / 7 + (F.sit ? 0.5 : 0)); const pa = game.roam.patrol, M = game.M; snd.siren = pa ? Math.hypot(pa.e.x - me.x, pa.e.z - me.z) : M && M.st.chase && M.npc ? Math.hypot(M.npc.x - me.x, M.npc.z - me.z) : -1; }
-    audio.frame({ dt, kind: drv ? drv.kind : 'bike', rpm: ride.rpm, gear: ride.gear, rain: sk.wet, burn: ride.burn > 0.1 ? 1 : 0, v: ride.v, thr: ride.lock || ride.down ? 0 : ride.in.thr, riding: !F.on && view !== 'intro' && !ride.down, far: view === 'intro' ? 400 : drv ? 0 : Math.hypot(F.x - ride.x, F.z - ride.z), squeal: ride.squeal, scrape: ride.scrape, x: me.x, z: me.z, traffic: view === 'intro' ? 0.3 : snd.traffic, crowd: snd.crowd, inside: !!game.roam.inside, siren: snd.siren });
+    audio.frame({ dt, kind: drv ? drv.kind : 'bike', rpm: ride.eng === undefined ? ride.rpm : ride.eng, flare: ride.flare || 0, gear: ride.gear, rain: sk.wet, burn: ride.burn > 0.1 ? 1 : 0, v: ride.v, thr: ride.lock || ride.down ? 0 : ride.in.thr, riding: !F.on && view !== 'intro' && !ride.down, far: view === 'intro' ? 400 : drv ? 0 : Math.hypot(F.x - ride.x, F.z - ride.z), squeal: ride.squeal, scrape: ride.scrape, x: me.x, z: me.z, traffic: view === 'intro' ? 0.3 : snd.traffic, crowd: snd.crowd, inside: !!game.roam.inside, siren: snd.siren });
     pipe.render();
   }
   window.__cp2 = { game, nav, traffic, audio, net, stream, setDay, fx, hours: E.sky, skyline, beam, get day() { return day; }, get dpr() { return dpr; }, bike, T: { Frustum: THREE.Frustum, Matrix4: THREE.Matrix4, RenderTarget: THREE.RenderTarget, UnsignedByteType: THREE.UnsignedByteType }, ride, world, renderer, scene, camera, frame, gpu, setView, D, light, sky, glow, pipe, get view() { return view; }, set orbit(v) { orbit = v; } };
+  { const s0 = sk; applySky(hourOf('night', 1), false); frame(performance.now()); applySky(s0, false); fx.rain(0); lap('night and rain warmed'); }          // what the first dusk and the first shower need (lamps, stars, rain) is compiled now, not in the middle of a ride
   title(); frame(performance.now()); lap('first frame'); $('load').hidden = true; $('intro').hidden = false; if (net && E.salon) { net.join(E.salon); game.G.room = net.code; }
   if (Q.has('ride')) $('go').click();
   renderer.setAnimationLoop(frame);

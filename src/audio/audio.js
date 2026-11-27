@@ -7,7 +7,7 @@
 import { MOODS, makeMusic } from './music.js';
 
 export function makeAudio(opt = {}) {
-  let ac = null, out = null, B = null, N = null, eng = null, layer = null, music = null, lis = { x: 0, z: 0 }, birdT = 3, sirenOn = false, sirenT = 0, inside = false, moodBase = null, moodOver = null;
+  let ac = null, out = null, B = null, N = null, eng = null, layer = null, music = null, lis = { x: 0, z: 0 }, birdT = 3, sirenOn = false, sirenT = 0, wind = 0, inside = false, moodBase = null, moodOver = null;
   const flags = { sfx: 1, amb: 1, mus: 1 }, vol = { sfx: 0.9, amb: 0.8, mus: 0.55 }, MASTER = 0.6;
   const noiseBuf = (len, brown) => { const b = ac.createBuffer(1, Math.floor(ac.sampleRate * len), ac.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; } return b; };
   const loop = (buf, dest) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(dest); s.start(); return s; };
@@ -52,10 +52,18 @@ export function makeAudio(opt = {}) {
     hit: d => { burst(d, 0, 0.09, 0.4, 'lowpass', 520); tone(d, 150, 0, 0.12, 'sine', 0.2, 70); }, swing: d => burst(d, 0, 0.14, 0.2, 'bandpass', 500, 1.5, 1700),
     step: d => burst(d, 0, 0.05, 0.16, 'lowpass', 950), stepSoft: d => burst(d, 0, 0.05, 0.08, 'lowpass', 700),
     cash: d => { burst(d, 0, 0.03, 0.12, 'highpass', 4000); tone(d, 1320, 0.03, 0.25, 'sine', 0.06); tone(d, 1760, 0.1, 0.4, 'sine', 0.06); }, bell: d => { tone(d, 2100, 0, 0.9, 'sine', 0.05); tone(d, 2637, 0.02, 0.7, 'sine', 0.04); tone(d, 2100, 0.28, 0.8, 'sine', 0.04); },
+    warn: d => { for (let i = 0; i < 3; i++) tone(d, 1568, i * 0.16, i === 2 ? 0.16 : 0.09, 'square', 0.055); },          // a radar ahead and too much speed
+    shot: d => { burst(d, 0, 0.05, 0.55, 'highpass', 1200); burst(d, 0.005, 0.35, 0.4, 'lowpass', 1500, 0, 300); tone(d, 140, 0, 0.16, 'sine', 0.25, 50); },
+    pop: d => { burst(d, 0, 0.06, 0.4, 'bandpass', 1800, 1); tone(d, 600, 0, 0.05, 'square', 0.08, 200); },
+    ring: d => { for (let i = 0; i < 2; i++) for (let k = 0; k < 7; k++) tone(d, k % 2 ? 1250 : 1000, i * 0.85 + k * 0.055, 0.05, 'square', 0.04); },
+    piano: (d, seq) => { const N = [262, 294, 330, 349, 392, 440, 494, 523, 587, 659, 698, 784]; (seq || [0, 2, 4, 7, 4, 2, 0]).forEach((k, i) => { tone(d, N[k % N.length], i * 0.2, 0.5, 'triangle', 0.09); tone(d, N[k % N.length] * 2, i * 0.2, 0.25, 'sine', 0.03); }); },
+    boom: d => { tone(d, 110, 0, 0.5, 'sine', 0.2, 40); burst(d, 0, 0.6, 0.25, 'lowpass', 900, 0, 200); burst(d, 0.12, 0.9, 0.08, 'highpass', 3500); },
+    ufo: d => { tone(d, 300, 0, 1.6, 'sine', 0.06, 1200); tone(d, 304, 0, 1.6, 'sine', 0.06, 1216); },
+    clap: d => { for (let i = 0; i < 14; i++) burst(d, i * 0.07 + Math.random() * 0.03, 0.04, 0.1, 'bandpass', 1500 + Math.random() * 900, 1); },
     flash: d => { burst(d, 0, 0.03, 0.16, 'highpass', 2500); burst(d, 0.09, 0.05, 0.12, 'highpass', 1800); },
     bird: d => { const f = 2600 + Math.random() * 2200, n = 2 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) tone(d, f * (1 + Math.random() * 0.15), i * 0.11, 0.07, 'sine', 0.03, f * (0.75 + Math.random() * 0.5)); },
   };
-  const AMB = { carhorn: 1, alarm: 1, bird: 1, bell: 1 };
+  const AMB = { carhorn: 1, alarm: 1, bird: 1, bell: 1, boom: 1, clap: 1, ring: 1 };
   // A friend's voice from the walkie-talkie (samples at `rate`): heard like a small radio speaker, a key click before, static after.
   // Clips queue up rather than overlap. It does not depend on the effects switch: this is talk. Returns the seconds until it ends.
   let voiceEnd = 0;
@@ -77,12 +85,13 @@ export function makeAudio(opt = {}) {
     mood(m, over) { if (over) moodOver = m; else moodBase = m; setMood(); },
     schedule(sec) { if (music) music.schedule(sec); },
     // s: { dt, v, thr, riding, far, squeal, scrape, x, z, traffic (0..1 how much moves nearby), crowd (0..1), inside, siren (distance or -1) }
+    wind(k) { wind = k ? 1 : 0; },
     frame(s) {
       if (!ac) return; const t = ac.currentTime, set = (p, v, k = 0.08) => p.setTargetAtTime(v, t, k); lis.x = s.x; lis.z = s.z;
       const car = s.kind === 'car' || s.kind === 'van', span = car ? 11 : 9, real = s.rpm !== undefined, gear = real ? s.gear || 0 : Math.min(5, Math.floor(s.v / span)), rpm = real ? Math.min(1.05, s.rpm) : (s.v - gear * span) / span, f = (real ? 40 + rpm * 104 + gear * 2 + s.thr * 5 : 44 + rpm * 60 + gear * 7 + s.thr * 5) * (car ? 0.72 : s.kind === 'moto' ? 1.25 : 1), quiet = s.kind === 'velo' ? 0 : car ? 0.8 : 1;
       set(eng.o1.frequency, f, 0.05); set(eng.o2.frequency, f * 1.012 + 0.6, 0.05); set(eng.sub.frequency, f / 2, 0.05); set(eng.lp.frequency, 260 + rpm * 600 + s.thr * 900, 0.07); set(eng.rough.gain, 0.2 + s.thr * 0.6);
-      set(eng.g.gain, s.inside ? 0 : s.riding ? (0.05 + s.thr * 0.075 + rpm * 0.018) * quiet : 0.03 / (1 + (s.far || 0) * 0.3));
-      const w = s.riding ? Math.min(1, s.v / 34) : 0; set(layer.wind.gain, w * w * 0.16); set(layer.windF.frequency, 380 + w * 900, 0.2);
+      set(eng.g.gain, s.inside ? 0 : s.riding ? (0.05 + s.thr * 0.075 + rpm * 0.018 + (s.flare || 0) * 0.09) * quiet : 0.03 / (1 + (s.far || 0) * 0.3), 0.04);          // (flare: the bark of a blip)
+      const w = s.riding ? Math.min(1, s.v / 34) : 0; set(layer.wind.gain, w * w * 0.16 * wind);          /* the wind in the helmet: off unless the player asks for it in the options */ set(layer.windF.frequency, 380 + w * 900, 0.2);
       set(layer.squeal.gain, s.riding ? (s.squeal || 0) * 0.05 : 0, 0.04); set(layer.scrape.gain, Math.min(1, (s.scrape || 0) / 12) * 0.16, 0.03);
       if (layer.rain) set(layer.rain.gain, (s.rain || 0) * (s.inside ? 0.02 : 0.085), 0.6);
       const bed = s.bed === undefined ? 1 : s.bed; set(layer.rumble.gain, 0.1 * bed, 0.5); set(layer.traffic.gain, (0.02 + Math.min(1, s.traffic || 0) * 0.24) * bed, 0.25); set(layer.trafficF.frequency, 320 + Math.min(1, s.traffic || 0) * 260, 0.3); set(layer.crowd.gain, Math.min(1, s.crowd || 0) * 0.05, 0.4);

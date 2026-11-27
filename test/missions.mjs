@@ -33,8 +33,8 @@ const r = await p.evaluate(() => {
   ok('24 generated jobs can be won', !gb.length, gb.length ? gb.join(' | ') : 'mechanics seen: ' + [...gk].join(' '));
   const tb = []; for (const id of ['t_etoile', 't_foch', 't_tour']) { const v = play(id); if (!v.startsWith('won')) tb.push(id + ': ' + v); } ok('the three time trials can be finished, best times kept', !tb.length && G.best.t_etoile > 0 && G.best.t_tour > 0, tb.join(' | ') || Object.entries(G.best).map(e => e.join(' ')).join(', '));
   // failing works too: a timed mission lost by waiting, a speed limit broken
-  G.money = 500; g.start('pervenche'); const m0 = G.money; let n = 0; S.x = 0; S.z = 75; while (g.M && n++ < 20 * 300) { S.v = 0; if (g.modal) closeStory(); tick(); } ok('waiting loses a timed mission', !g.M && !(G.done.pervenche > 1), 'after ' + Math.round(n / 20) + ' s');
-  g.start('ct'); n = 0; while (g.M && n++ < 200) { S.v = 25; S.x = 0; S.z = 75; tick(); } ok('speeding loses the 50 km/h mission', !g.M);
+  G.money = 500; g.start('pervenche'); const m0 = G.money; let n = 0; S.x = 0; S.z = 75; while (g.M && n++ < 20 * 300) { S.v = 0; if (g.modal) closeStory(); tick(); } ok('waiting loses a timed mission, and the card offers the step again', !g.M && !(G.done.pervenche > 1) && g.modal && g.modal.kind === 'failed' && /Reprendre à cette étape/.test(document.getElementById('modalC').textContent), 'after ' + Math.round(n / 20) + ' s'); g.close();
+  g.start('ct'); n = 0; while (g.M && n++ < 200) { S.v = 25; S.x = 0; S.z = 75; tick(); } ok('speeding loses the 50 km/h mission', !g.M && g.modal && g.modal.kind === 'failed'); g.close();
   c.setView('ride'); c.frame(performance.now()); ok('a frame renders with the game HUD', !document.getElementById('mm').hidden);
   return out;
 });

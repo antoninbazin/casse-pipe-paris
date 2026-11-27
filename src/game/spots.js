@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const RADARS = [['fochM', 'avenue Foch'], ['briN', 'Champs-Élysées'], ['opera', 'Grande Armée'], ['invalides', 'avenue Kléber'], ['chantier', 'avenue de Wagram'], ['nation', 'avenue de Friedland']];
-const LIMIT = 50 / 3.6, TRIGGER = 62 / 3.6;
+const LIMIT = 50 / 3.6, TRIGGER = 62 / 3.6, WARN = 200, FAST = 56 / 3.6;          // WARN: metres at which a radar ahead is announced; FAST: above it the announcement is a warning
 
 export function makeSpots(X, scene) {
   const { G, world, traffic, PL, me, ride } = X, S = { radars: [], ramps: [] }; G.radar = G.radar || {}; G.jumps = G.jumps || {};
@@ -40,8 +40,20 @@ export function makeSpots(X, scene) {
   S.rampAt = (x, z) => { for (const q of S.ramps) if (Math.hypot(q.tx - x, q.tz - z) < 4.5) return q.i; return null; };
   S.jumped = (i, d) => { const best = G.jumps[i] || 0, first = !best; if (d > best) G.jumps[i] = Math.round(d * 10) / 10; const n = Object.keys(G.jumps).length; if (first) { G.money += 40; G.xp += 15; X.say(null, 'Tremplin ' + n + '/' + S.ramps.length + ' : ' + Math.round(d) + ' m. +40 €' + (n === S.ramps.length ? ' — tous sautés !' : ''), 3600); X.audio.play('ok'); } else if (d > best + 0.5) X.say(null, 'Record sur ce tremplin : ' + Math.round(d) + ' m', 2600, { quiet: true }); X.save(); };
 
+  // the radar ahead on this road, if one is within WARN metres: it is announced once per approach (loudly when the speed is too
+  // high), shown beside the speed, and the limiter (G.lim, an option) holds the bike at 50 km/h until it is passed
+  S.ahead = null; let lastR = null;
+  const aheadOf = () => { const sx = Math.sin(me.a), sz = Math.cos(me.a); let best = null, bd = WARN; for (const r of S.radars) { const dx = r.px - me.x, dz = r.pz - me.z, along = dx * sx + dz * sz, side = Math.abs(dx * sz - dz * sx); if (along > 4 && along < bd && side < 24 + along * 0.12) { bd = along; best = r; } } return best ? { r: best, d: bd } : null; };
   S.tick = (dt, riding) => {
-    if (!riding) return; const v = ride.v;
+    if (!riding) { S.ahead = null; ride.limit = 0; return; } const v = ride.v, M0 = X.missions.M, wantFlash = !!(M0 && M0.st.flash), A = S.ahead = aheadOf();
+    for (const r of S.radars) if (r.warned && (!A || A.r !== r) && Math.hypot(r.px - me.x, r.pz - me.z) > WARN + 40) r.warned = 0;
+    if (A) lastR = A.r; else if (lastR && Math.hypot(lastR.px - me.x, lastR.pz - me.z) > 22) lastR = null;          // the limiter holds until the radar is well behind: it photographs within 13 m, both ways
+    ride.limit = G.lim && (A || lastR) && !wantFlash ? LIMIT : 0;
+    if (A && !A.r.warned && !(A.r.t > 0)) { A.r.warned = 1; const fast = v > FAST;
+      if (wantFlash) X.say(null, 'Radar à ' + Math.round(A.d / 10) * 10 + ' m, ' + A.r.name + ' : celui-là, il faut qu’il te voie.', 3000, { quiet: true });
+      else if (G.lim) { X.say(null, 'Radar à ' + Math.round(A.d / 10) * 10 + ' m, ' + A.r.name + ' : le limiteur te ramène à 50.', 3200, { quiet: true }); if (fast) X.audio.play('ui'); }
+      else if (fast) { X.say(null, 'Radar à ' + Math.round(A.d / 10) * 10 + ' m, ' + A.r.name + ' ! Tu roules à ' + Math.round(v * 3.6) + ' : freine jusqu’à 50.', 3600); X.audio.play('warn'); }
+      else X.say(null, 'Radar à ' + Math.round(A.d / 10) * 10 + ' m, ' + A.r.name + ' : reste sous 60.', 2600, { quiet: true }); }
     for (const r of S.radars) {
       if (r.t > 0) { r.t -= dt; continue; } if (v < TRIGGER || Math.hypot(r.px - me.x, r.pz - me.z) > 13) continue; r.t = 7;
       const kmh = Math.round(v * 3.6), over = kmh - 50, M = X.missions.M, free = M && M.st.noFine, stolen = !!X.drive.cur && !X.drive.cur.job, fine = free || stolen ? 0 : Math.round((over < 30 ? 45 : over < 60 ? 90 : 135) * X.diff.fine);
@@ -51,6 +63,6 @@ export function makeSpots(X, scene) {
     }
   };
   S.dots = out => { for (const r of S.radars) out.push({ x: r.px, z: r.pz, col: '#ff5a4a', r: 2.6, near: true }); for (const q of S.ramps) out.push({ x: q.x, z: q.z, col: G.jumps[q.i] ? '#8a8f96' : '#ffd24a', r: 3.2, near: true }); };
-  S.LIMIT = LIMIT;
+  S.LIMIT = LIMIT; S.WARN = WARN; S.FAST = FAST;
   return S;
 }

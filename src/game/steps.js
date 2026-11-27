@@ -25,7 +25,9 @@
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-const CHASE = 20, cop = st => st.chase === true && !st.chaser;          // seconds a police patrol keeps after the player (the same in free roaming: game/roam.js)
+// A pursuit is lost by distance (SHAKE metres for 2.5 s) or by time: a police patrol gives up after CHASE seconds without a catch
+// (the same in free roaming: game/roam.js), a gang or hired men after GANG seconds. Each failure at the same step slows them (M.ease).
+const CHASE = 20, GANG = 30, SHAKE = 70, cop = st => st.chase === true && !st.chaser, keep = st => (cop(st) ? CHASE : GANG);
 export const goalOf = st => (st.scene ? 'scene' : st.stunt ? 'stunt' : st.flash ? 'flash' : st.catch ? 'catch' : st.fight ? 'fight' : st.smash ? 'smash' : st.buy ? 'buy' : st.sit ? 'sit' : st.shadow ? 'shadow' : st.canvass ? 'canvass' : st.chase ? 'chase' : st.tail ? 'tail' : st.collect || st.search ? 'gather' : st.honk ? 'honk' : st.runner ? 'runner' : st.photo ? 'photo' : 'reach');
 
 // ------------------------------------------------------------------ goals
@@ -75,13 +77,13 @@ export const GOALS = {
     enter(X, M, st) { const me = X.me, gang = st.chase === 'gang', back = X.foot.on ? 30 : 16; M.npc = X.ext(st.chaser || (gang ? 'scoot' : 'police'), me.x - Math.sin(me.a) * back, me.z - Math.cos(me.a) * back, me.a, st.chaser ? 0x101114 : gang ? 0xa6d21f : 0xf1f1ee); M.k = Math.max(0, X.trail.length - 6); M.grace = X.foot.on ? 10 : 4; X.say(null, st.chaser ? 'Ils démarrent derrière toi. File !' : gang ? 'Les Scootards démarrent. Remonte et file !' : 'Gyrophare dans le rétro. File !', 3500); X.bus.emit('chase', { on: true, gang }); },
     leave(X) { X.bus.emit('chase', { on: false }); },
     tick(X, M, st, dt) {
-      const n = M.npc, me = X.me, trail = X.trail, gap = dist(n, me); M.k = Math.min(trail.length - 1, M.k + dt * (13.2 + (M.def.chap || 0) * 0.25 + X.diff.chase) / 3); const a = trail[Math.floor(M.k)] || [n.x, n.z]; if (Math.hypot(a[0] - n.x, a[1] - n.z) > 0.5) n.a = Math.atan2(a[0] - n.x, a[1] - n.z); n.x += (a[0] - n.x) * Math.min(1, dt * 4); n.z += (a[1] - n.z) * Math.min(1, dt * 4);
-      X.mark(0, n.x, 2.1, n.z, st.chase === 'gang' ? '#c8f03a' : Math.floor(X.clock() * 6) % 2 ? '#2a6bff' : '#ff2a2a', 0.45); if (gap > 105) { M.okT += dt; if (M.okT > 3.5) return true; } else M.okT = 0;
-      /* the police give up after twenty seconds without a catch (the gangs and the hired men do not) */
-      if (cop(st) && M.stepT > CHASE && !(M.sus > 0)) { X.say(null, 'Vingt secondes sans te rattraper : la patrouille abandonne.', 3200, { quiet: true }); return true; }
-      if (gap < 7 && M.stepT > M.grace) { M.sus += dt; if (M.sus > 1.4) { if (st.chase === 'gang') return 'Rattrapé par les Scootards. Ils gardent ton rétroviseur en souvenir.'; X.G.money = Math.max(0, X.G.money - 90); return 'Rattrapé. 90 € d’amende et un sermon sur le bruit.'; } } else M.sus = 0;
+      const n = M.npc, me = X.me, trail = X.trail, gap = dist(n, me); if (X.ride.down) M.grace = Math.max(M.grace, M.stepT + 3.5);          /* a fall: they circle, they do not pounce */ const hold = gap < 11 && M.stepT < M.grace; M.k = Math.min(trail.length - 1, M.k + (hold ? 0 : dt * (12.4 + (M.def.chap || 0) * 0.2 + X.diff.chase) * (1 - 0.08 * Math.min(3, M.ease || 0)) / 3)); const a = trail[Math.floor(M.k)] || [n.x, n.z]; if (Math.hypot(a[0] - n.x, a[1] - n.z) > 0.5) n.a = Math.atan2(a[0] - n.x, a[1] - n.z); n.x += (a[0] - n.x) * Math.min(1, dt * 4); n.z += (a[1] - n.z) * Math.min(1, dt * 4);
+      X.mark(0, n.x, 2.1, n.z, st.chase === 'gang' ? '#c8f03a' : Math.floor(X.clock() * 6) % 2 ? '#2a6bff' : '#ff2a2a', 0.45); if (gap > SHAKE) { M.okT += dt; if (M.okT > 2.5) return true; } else M.okT = 0;
+      /* nobody keeps it up for ever: twenty seconds without a catch for a patrol, thirty for a gang */
+      if (M.stepT > keep(st) && !(M.sus > 0)) { X.say(null, cop(st) ? 'Vingt secondes sans te rattraper : la patrouille abandonne.' : st.chaser ? 'Trente secondes que tu les promènes : ils décrochent.' : 'Trente secondes que tu les promènes : les Scootards lâchent l’affaire.', 3200, { quiet: true }); return true; }
+      if (gap < 6 && M.stepT > M.grace) { M.sus += dt; if (M.sus > 2) { if (st.chase === 'gang') return 'Rattrapé par les Scootards. Ils gardent ton rétroviseur en souvenir.'; X.G.money = Math.max(0, X.G.money - 90); return 'Rattrapé. 90 € d’amende et un sermon sur le bruit.'; } } else M.sus = 0;
     },
-    bits(X, M, st, out) { out.push('sème-les : ' + Math.min(105, Math.round(dist(M.npc, X.me))) + '/105 m' + (cop(st) ? ' · ou tiens ' + Math.max(0, Math.ceil(CHASE - M.stepT)) + ' s' : '')); },
+    bits(X, M, st, out) { out.push('sème-les : ' + Math.min(SHAKE, Math.round(dist(M.npc, X.me))) + '/' + SHAKE + ' m · ou tiens ' + Math.max(0, Math.ceil(keep(st) - M.stepT)) + ' s'); },
   },
   runner: {
     noGoal: true, noGps: true,

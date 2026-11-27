@@ -73,8 +73,8 @@ out.push(...await p.evaluate(() => {
 out.push(...await p.evaluate(() => {
   const c = __cp2, S = c.ride, g = c.game, G = g.G, F = g.foot, X = g.X, PL = c.nav.places, R = g.roam, $ = id => document.getElementById(id), { ok, tick, said } = T;
   try {
-  // the player rides straight on at 50 km/h: the patrol follows his trail and never closes the gap
-  const flee = (secs, until) => { let t = 0; while (t < secs && !until()) { S.x += Math.sin(S.a) * 14 / 20; S.z += Math.cos(S.a) * 14 / 20; S.v = 14; tick(1); t += 1 / 20; } S.v = 0; return t; };
+  // the player rides straight on at 45 km/h: the patrol follows his trail and never closes the gap
+  const FV = 12.5, flee = (secs, until) => { let t = 0; while (t < secs && !until()) { S.x += Math.sin(S.a) * FV / 20; S.z += Math.cos(S.a) * FV / 20; S.v = FV; tick(1); t += 1 / 20; } S.v = 0; return t; };          // (45 km/h: about the speed of a patrol, so that the gap neither closes nor opens)
   S.x = PL.etoile ? PL.etoile.x : 0; S.z = -300; S.a = Math.PI / 2; S.v = 0; tick(5); R.calm(); flee(8, () => false);          /* (a fresh trail for the patrol to follow) */ G.money = 500; const lost0 = G.stat.lost || 0;
   R.addHeat(3); tick(20); ok('too much noise brings a patrol', !!R.patrol && Math.abs(R.chaseLeft() - 19) < 1.2, R.patrol ? R.chaseLeft().toFixed(1) + ' s left' : 'no patrol');
   flee(5, () => !R.patrol); ok('the objective counts the seconds down', /Police aux trousses · tiens 1[3-5] s/.test($('objT').textContent) && /vingt secondes/.test($('objD').textContent), $('objT').textContent + ' / ' + $('objD').textContent);
@@ -83,7 +83,7 @@ out.push(...await p.evaluate(() => {
   ok('no fine, no more stars, counted as an escape', G.money === 500 && R.heat === 0 && R.stars() === 0 && G.stat.lost === lost0 + 1);
   flee(8, () => !!R.patrol); ok('and nobody comes back', !R.patrol);
   // a stolen vehicle: the same twenty seconds clear the alert
-  g.drive.wanted = 150; R.addHeat(3); tick(20); const had = !!R.patrol; flee(6, () => !R.patrol); const o = $('objT').textContent; const t2 = 7 + flee(30, () => !R.patrol);
+  R.calm(); g.drive.wanted = 150; R.addHeat(3); tick(20); const had = !!R.patrol;          /* (calm: the quiet half-minute that follows an escape is cut short for the test) */ flee(6, () => !R.patrol); const o = $('objT').textContent; const t2 = 7 + flee(30, () => !R.patrol);
   ok('wanted for a theft: the same twenty seconds, and the alert is lifted', had && /Recherché par la police · tiens \d+ s/.test(o) && !R.patrol && g.drive.wanted === 0 && Math.abs(t2 - 20) < 1.6, o + ' → ' + t2.toFixed(1) + ' s, wanted ' + g.drive.wanted);
   // standing still: caught well before that
   R.calm(); tick(5); const m0 = G.money; R.addHeat(3); let n = 0; S.v = 0; tick(20); while (R.patrol && n++ < 20 * 30) tick(1);
@@ -93,8 +93,8 @@ out.push(...await p.evaluate(() => {
       else { if (F.on) { F.x = S.x + 1; F.z = S.z; g.toggleFoot(); } const M2 = g.M; if (M2.st.flash) { const r = X.spots.radars.find(q => !M2.fl[q.i]); if (r) { S.x = r.px; S.z = r.pz; S.v = (M2.st.flash.kmh + 15) / 3.6; r.t = 0; } } else if (M2.st.tail && M2.tg) { S.x = M2.tg.x - Math.sin(M2.tg.a) * 25; S.z = M2.tg.z - Math.cos(M2.tg.a) * 25; S.v = 0; } else { S.x = M2.T.x; S.z = M2.T.z; S.v = 0; } } tick(1); } return !!(g.M && test(g.M)); };
   G.chap = 1; g.refresh(); g.start('g8_radars'); const at = upto(M => M.st.chase === true); const i0 = g.M && g.M.i; if (F.on) { F.x = S.x + 1; F.z = S.z; g.toggleFoot(); } S.a = Math.PI / 2; tick(2); const bits = $('objD').textContent; const t3 = flee(30, () => !g.M || g.M.i !== i0);
   ok('mission: a police chase is won after twenty seconds without a catch', at && g.M && g.M.i === i0 + 1 && Math.abs(t3 - 20) < 1.5 && /tiens \d+ s/.test(bits), bits + ' → ' + t3.toFixed(1) + ' s'); g.fail('test'); if (g.modal) T.go(); tick(5);
-  g.start('g3_quais'); const at2 = upto(M => M.st.chase === 'gang'); const i1 = g.M && g.M.i; if (F.on) { F.x = S.x + 1; F.z = S.z; g.toggleFoot(); } S.a = Math.PI / 2; tick(2); const bits2 = $('objD').textContent; const t4 = flee(26, () => !g.M || g.M.i !== i1);
-  ok('mission: a gang does not give up (it has to be shaken off)', at2 && g.M && g.M.i === i1 && t4 >= 26 && !/tiens/.test(bits2), bits2); g.fail('test'); if (g.modal) T.go(); tick(5); R.calm();
+  g.start('g3_quais'); const at2 = upto(M => M.st.chase === 'gang'); const i1 = g.M && g.M.i; if (F.on) { F.x = S.x + 1; F.z = S.z; g.toggleFoot(); } S.a = Math.PI / 2; tick(2); const bits2 = $('objD').textContent; const t4 = flee(40, () => !g.M || g.M.i !== i1);
+  ok('mission: a gang gives up too, after thirty seconds', at2 && g.M && g.M.i === i1 + 1 && Math.abs(t4 - 30) < 1.5 && /tiens \d+ s/.test(bits2), bits2 + ' → ' + t4.toFixed(1) + ' s'); g.fail('test'); if (g.modal) T.go(); tick(5); R.calm();
   // back on foot at a station far from the bike, for the reload below
   const B = X.moves.stations.find(s => s.id === 'passy'), A = X.moves.stations.find(s => s.id === 'etoile'); S.x = A.x + 3; S.z = A.z; S.v = 0; tick(2); g.toggleFoot(); F.x = A.x + 1; F.z = A.z + 1; tick(2); X.moves.go(A, B); tick(20 * 8); T.keep = { fx: F.x, fz: F.z, sx: S.x, sz: S.z, money: G.money };
   } catch (e) { T.out.push('FAIL exception ' + (e.stack || e).slice(0, 700)); }

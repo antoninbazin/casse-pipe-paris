@@ -6,7 +6,12 @@ export function makeSave(key, blank, migrate) {
   if (has && migrate) migrate(data); data.v = blank().v;
   return {
     data, get has() { return has; },
-    save() { has = true; try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) { /* ignore */ } },
+    ok: true,          // false once a save could not be written (private browsing, storage full): the game says so
+    save() { has = true; try { localStorage.setItem(key, JSON.stringify(data)); this.ok = true; } catch (e) { this.ok = false; } return this.ok; },
+    // a career about to be wiped is kept aside: « Récupérer la partie effacée » on the title screen brings it back
+    backup() { try { const s = localStorage.getItem(key); if (s && Object.keys((JSON.parse(s).done) || {}).length) localStorage.setItem(key + '.bak', JSON.stringify({ t: Date.now(), s })); } catch (e) { /* no storage */ } },
+    get spare() { try { const b = JSON.parse(localStorage.getItem(key + '.bak') || 'null'); return b && b.s ? { t: b.t, data: JSON.parse(b.s) } : null; } catch (e) { return null; } },
+    restore() { try { const b = JSON.parse(localStorage.getItem(key + '.bak') || 'null'); if (!b || !b.s) return false; localStorage.setItem(key, b.s); localStorage.removeItem(key + '.bak'); return true; } catch (e) { return false; } },
     reset(keep = {}) { const b = blank(); for (const k in data) delete data[k]; Object.assign(data, b, keep); has = false; },
     wipe() { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } },
   };

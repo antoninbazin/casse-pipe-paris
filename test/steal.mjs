@@ -41,9 +41,9 @@ const r = await p.evaluate(() => {
   // bring the bike here
   G.money = 100; g.pause(); const bb = [...document.querySelectorAll('#modalC .mbtn')].find(q => /ramener ma moto/.test(q.textContent)); if (bb) bb.click(); step(2); ok('Lélé brings the bike for 25 €', !!bb && G.money === 75 && Math.hypot(S.x - F.x, S.z - F.z) < 6, 'bike ' + Math.hypot(S.x - F.x, S.z - F.z).toFixed(1) + ' m away'); if (g.modal) g.close();
   // a scooter and a bicycle from the traffic
-  for (const kind of ['moto', 'velo']) { step(60); const v = TR.veh.filter(q => q.on && q[kind]).sort((a, b) => Math.hypot(a.x - F.x, a.z - F.z) - Math.hypot(b.x - F.x, b.z - F.z))[0]; if (!v) { ok('a ' + kind + ' in the traffic', false, 'none on the road'); continue; } v.v = 0; v.hitT = 6; step(1); beside(v); step(2); const label = chips(); g.toggleFoot(); step(2); const d2 = g.driving;
+  for (const kind of ['moto', 'velo']) { step(60); const v = TR.veh.filter(q => q.on && q[kind]).sort((a, b) => Math.hypot(a.x - F.x, a.z - F.z) - Math.hypot(b.x - F.x, b.z - F.z))[0]; if (!v) { ok('a ' + kind + ' in the traffic', false, 'none on the road'); continue; } v.v = 0; v.hitT = 6; step(1); beside(v); step(2); const label = chips(), on0 = TR.veh.filter(q => q.on && q[kind]).length; g.toggleFoot(); const gone = on0 - TR.veh.filter(q => q.on && q[kind]).length; step(2); const d2 = g.driving;          /* (gone: the one taken leaves the traffic; it is the nearest one, which may not be v when two stand side by side) */
     const top = launch(5).v; step(1);
-    ok('a stopped ' + (kind === 'velo' ? 'bicycle' : 'scooter') + ' can be taken and ridden', !!d2 && d2.kind === kind && d2.two && !v.on && (kind === 'velo' ? top < 10 && top > 5 : top > 12), label + ' -> ' + (top * 3.6).toFixed(0) + ' km/h after 5 s');
+    ok('a stopped ' + (kind === 'velo' ? 'bicycle' : 'scooter') + ' can be taken and ridden', !!d2 && d2.kind === kind && d2.two && (!v.on || gone === 1) && (kind === 'velo' ? top < 10 && top > 5 : top > 12), label + ' -> ' + (top * 3.6).toFixed(0) + ' km/h after 5 s');
     g.toggleFoot(); step(2); D.wanted = 0.2; g.roam.calm(); step(30); }
   ok('once the alert is over the police stop coming', D.wanted === 0 && !g.roam.patrol && g.roam.heat < 2, 'heat ' + g.roam.heat.toFixed(1));
   // not during a mission, and not the friends' bikes

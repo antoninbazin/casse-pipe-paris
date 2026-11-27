@@ -117,6 +117,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #rpm{grid-area:2/1/3/3;height:8px;margin-top:7px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;-webkit-mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px);mask:repeating-linear-gradient(90deg,#000 0 7px,transparent 7px 9px)}
 #rpmB{display:block;height:100%;width:8%;background:linear-gradient(90deg,var(--mint),#8dffd9);transition:width .1s linear}#rpmB.hot{background:linear-gradient(90deg,var(--sun),#ffe38f)}#rpmB.red{background:linear-gradient(90deg,var(--coral),#ffa3ae);animation:redline .26s steps(2) infinite}
 @keyframes redline{50%{opacity:.5}}
+#lim{position:absolute;left:50%;bottom:calc(100% + 16px);translate:-50% 0;height:24px;padding:0 10px;border-radius:9px;display:grid;place-items:center;background:rgba(16,18,24,.92);color:var(--sun);font-style:normal;font-weight:900;font-size:11px;letter-spacing:.1em;white-space:nowrap;box-shadow:0 3px 0 rgba(0,0,0,.35)}#lim[hidden]{display:none}#lim.on{background:var(--gold);color:var(--ink)}#lim.hot{background:#e5383b;color:#fff;animation:redline .45s steps(2) infinite}
 #speed:has(#rpmB.hot) b{color:#ffe49c}#speed:has(#rpmB.red) b{color:#ffa3ae}
 /* in the saddle, on a computer, the speed goes to the bottom right (the bike's own cockpit fills the bottom centre); a phone keeps it above the arrows */
 body.fpv:not(.touch) #speed{left:auto;right:calc(14px + env(safe-area-inset-right));transform:none}
@@ -372,7 +373,7 @@ body.crash::before{content:"";position:fixed;inset:0;z-index:60;pointer-events:n
   <div id="forme" hidden title="Forme"><i id="formeB"></i></div>
   <div id="tools"><span id="badge" class="card">…</span><button id="bCrew" class="card" type="button" hidden aria-label="Multijoueur : le salon et tes potes"></button><button id="bView" class="card" type="button">Vue arrière</button><button id="bMenu" class="card" type="button">Menu</button></div>
   <div id="combo" class="card" hidden><div class="fl" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><b id="comboP">0</b><span id="comboT"></span><i id="comboB"></i></div>
-  <div id="speed" class="card"><em id="gear">N</em><b id="kmh">0</b><span>KM/H</span><div id="rpm"><i id="rpmB"></i></div></div>
+  <div id="speed" class="card"><i id="lim" hidden></i><em id="gear">N</em><b id="kmh">0</b><span>KM/H</span><div id="rpm"><i id="rpmB"></i></div></div>
   <div id="obj" class="card" hidden><b id="objT"></b><span id="objD"></span></div>
   <div id="jour" class="card" hidden></div>
   <div id="sub" class="card" hidden></div>
@@ -391,7 +392,7 @@ body.crash::before{content:"";position:fixed;inset:0;z-index:60;pointer-events:n
   <p class="kick">Carrière · Combines · Multi à six</p>
   <h1>Casse-Pipe <em>Paris</em></h1>
   <p id="sav"></p>
-  <div id="menu"><button id="go" type="button">Nouvelle partie</button><button id="bNew" type="button" hidden>Nouvelle partie</button><button id="bLook" type="button">Pilote &amp; moto</button><button id="bNet" type="button">Multijoueur</button><button id="bOpt" type="button">Options</button></div>
+  <div id="menu"><button id="go" type="button">Nouvelle partie</button><button id="bNew" type="button" hidden>Nouvelle partie</button><button id="bBack" type="button" hidden>Récupérer la partie effacée</button><button id="bLook" type="button">Pilote &amp; moto</button><button id="bNet" type="button">Multijoueur</button><button id="bOpt" type="button">Options</button></div>
   <p class="credit">Carte © les contributeurs d’OpenStreetMap · Sols et mobilier de rue : Poly Haven (domaine public)</p>
 </div>
 <div id="modal" hidden><div id="modalC" class="card"></div></div>
