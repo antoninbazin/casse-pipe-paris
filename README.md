@@ -4,6 +4,7 @@ Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateu
 
 - En ligne : https://casse-pipe-paris.netlify.app/v2/ (la toute première version du jeu est à la racine du site)
 - Quel commit est en ligne : https://casse-pipe-paris.netlify.app/version.json
+- Autre hébergeur prêt : Vercel (`vercel.json`), même build ; voir NOTES.md, « Vercel ».
 
 ## Ce qu'il y a dans le dépôt
 
