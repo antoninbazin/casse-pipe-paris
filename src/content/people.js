@@ -8,6 +8,8 @@ export const LOOK = {
   perv: [0x2a4f8f, 0x1b2233], gege: [0xc9b79a, 0x4b4f55], rival: [0xa6d21f, 0x141518], thief: [0x16171a, 0x16171a], adj: [0x2b2f3a, 0x2b2f3a], comt: [0xb03a6a, 0xe7e5df], tonio: [0xc0c4c8, 0x16171a],
   serveur: [0xe7e5df, 0x141518], flic: [0x1b2a5a, 0x1b2233], vendeur: [0x3f628f, 0x4b4f55], scoot: [0xa6d21f, 0x2b2b2e], notaire: [0x1c1c22, 0x1c1c22], gardien: [0x2a4f8f, 0x1b2233], collec: [0x8a5a2c, 0x2b2f3a], cliente: [0xd8427a, 0x8a8f96], chauffeur: [0x16171a, 0x3a3d42],
 };
+// which body of the crowd (engine/people.js) plays whom; the others are drawn at random
+export const BODY = { anto: 'm4', yoni: 'm1', ste: 'm3', bri: 'm2', mart: 'm1', lele: 'm6', rival: 'm2', perv: 'f3', gege: 'm4', adj: 'm5', comt: 'f1', tonio: 'm3', serveur: 'm5', flic: 'm1', vendeur: 'f1', notaire: 'm5', gardien: 'm2', collec: 'm4', cliente: 'f2', chauffeur: 'm3' };
 // The pilots a player can pick (jacket, trousers, helmet). The band's own outfits are among them, so each friend can ride as himself.
 // Adding one is a line here; the multiplayer screen and the other players' games pick it up as plain colours.
 export const CHARS = [

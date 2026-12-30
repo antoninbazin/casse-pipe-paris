@@ -3,6 +3,7 @@
    A person is then a few numbers: where he stands, which pose, how far into the next one, what colours he wears. */
 import * as THREE from 'three/webgpu';
 import { attribute, cameraViewMatrix, cos, float, floor, int, ivec2, max, mix, mod, normalize, round, select, sin, step, abs, texture, textureLoad, uv, varying, vec3, vec4 } from 'three/tsl';
+import { BODY } from '../content/people.js';
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 import { Pool, arrayTexture, colour } from './uber.js';
 
@@ -87,12 +88,13 @@ export async function loadPeople(scene, H, { size, near, cap = 60, layer, bright
 
   // ---- one person ----
   let cx = 0, cz = 0, ux = 0, uz = 1, low = true, dt = 0.016, drawn = 0; const fw = new THREE.Vector3();
-  const R1 = H.findIndex(m => m.n === 'r1'), WALK = R1 < 0 ? NM : R1, pick = p => { if (p.body != null) return p.body; const s = p.skin, tone = s && p.guest !== false && s.r <= 1 && !p.walker ? s.r : -1; let h = 0; if (p.walker) h = Math.floor(Math.random() * WALK); else h = tone > 0.75 || tone < 0 ? R1 : R1 + 1; p.body = h; p.hue = Math.floor(((p.x * 13.7 + p.z * 7.3) % 6 + 6) % 6); return h; };
+  const R1 = H.findIndex(m => m.n === 'r1'), WALK = R1 < 0 ? NM : R1, pick = p => { if (typeof p.body === 'number') return p.body; if (p.who && BODY[p.who] && !p.me) { const i = H.findIndex(m => m.n === BODY[p.who]); if (i >= 0) { p.hue = p.hue ?? i % 6; return (p.body = i); } } const s = p.skin, tone = s && p.guest !== false && s.r <= 1 && !p.walker ? s.r : -1; let h = 0; if (p.walker) h = Math.floor(Math.random() * WALK); else h = !p.me ? Math.abs(Math.round(p.x * 7.3 + p.z * 13.1)) % WALK : tone > 0.75 || tone < 0 ? R1 : R1 + 1; p.body = h; p.hue = Math.floor(((p.x * 13.7 + p.z * 7.3) % 6 + 6) % 6); return h; };
   return {
     clips: Object.keys(CLIPS), names: H.map(m => m.n), get drawn() { return drawn; },
     begin(cam, d) { dt = d; cx = cam.position.x; cz = cam.position.z; cam.getWorldDirection(fw); const l = Math.hypot(fw.x, fw.z); low = l > 0.5; ux = fw.x / (l || 1); uz = fw.z / (l || 1); for (const q of P) for (const k of q) k.n = 0; dark.n = 0; drawn = 0; },
     /* p: x y z a (heading) s (height), top leg skin (colours), sit, lie, punch, glide; clip: a pose asked for by name */
     put(p) {
+      if (p.hide) return;
       const m = pick(p), dx = p.x - cx, dz = p.z - cz, d = Math.hypot(dx, dz), mv = p.lx === undefined ? 0 : Math.hypot(p.x - p.lx, p.z - p.lz), v = mv < 2 ? mv / Math.max(dt, 0.004) : 0; p.lx = p.x; p.lz = p.z; p.vs = (p.vs || 0) + (v - (p.vs || 0)) * Math.min(1, dt * 8); if (d > 170) return;
       let k = p.clip, f; if (p.lie > 0) { k = 'fall'; f = Math.min(1, p.lie) * (CLIPS.fall[0] - 1.01); } else if (p.punch > 0) { k = 'punch'; f = (1 - Math.min(1, p.punch)) * (CLIPS.punch[0] - 1.01); } else if (!k || !CLIPS[k]) k = p.sit ? 'sit' : p.glide ? 'idle' : p.carry ? 'carry' : p.vs > 2.9 ? 'run' : p.vs > 0.25 ? 'walk' : p.still || 'idle';
       if (f === undefined) { const [n, fps] = CLIPS[k]; if (STRIDE[k]) { p.dist = (p.dist || p.ph || 0) + mv; f = (p.dist / STRIDE[k]) % 1 * n; } else { p.tm = (p.tm || (p.ph || 0) * 3) + dt; f = (p.tm * fps) % n; } }

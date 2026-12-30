@@ -24,7 +24,7 @@ import { makeNet } from './net/net.js';
 import { makeFx } from './engine/fx.js';
 import { buildSkyline, towerSolids } from './engine/skyline.js';
 import { guardZoom } from './core/zoom.js';
-import { load as loadMap } from './core/pack.js';
+import { bytes as mapBytes, unpack } from './core/pack.js';
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 import { makeLight, hourOf, DAYS } from './engine/light.js';
 import { makePost } from './engine/post.js';
@@ -37,7 +37,7 @@ async function boot() {
   const quiet = q => { q.catch(() => {}); return q; }, TL = new THREE.TextureLoader(), pics = {}, base = new URL('.', location.href).href;
   let failed = null; const WK = makeWorkers('worker.js', base, m => { failed = m; }); const need = WK.need;
   WK.post(0, { t: 'paint', lite }); WK.post(1, { t: 'map', lite });
-  const bodiesP = quiet(peopleData()), mapP = quiet(loadMap('paris.bin', q => progress(q * 0.35), async u => gunzipSync(u))), propsP = quiet(new GLTFLoader().loadAsync('props.glb')); for (const n of ['leaves', 'bark_n']) pics[n] = quiet(TL.loadAsync('tex/' + n + '.webp'));
+  const bodiesP = quiet(peopleData()), mapP = quiet(mapBytes('paris.bin', q => progress(q * 0.35), async u => gunzipSync(u)).then(U => { for (const i of [0, 1]) { const c = U.slice(); WK.post(i, { t: 'bytes', bytes: c }, [c.buffer]); } return unpack(U); })), propsP = quiet(new GLTFLoader().loadAsync('props.glb')); for (const n of ['leaves', 'bark_n']) pics[n] = quiet(TL.loadAsync('tex/' + n + '.webp'));
   say('Démarrage du moteur graphique…'); await tick();
   const canvas = $('c'), renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: Q.has('gl'), powerPreference: 'high-performance' });
   await renderer.init();
@@ -51,11 +51,11 @@ async function boot() {
   const L = makeLight({ renderer, scene, camera, touch: lite }), { sun, sky, light, glowing, FOG } = L, setDay = L.set, applySky = L.apply; lap('light');
 
   // ---- the few materials everything is drawn with (engine/uber.js) ----
-  /* what shines, and how much by day and by night: 1 headlamps, 2 tail lamps, 3 indicators, 4 blue lights, 5 street lamps, 6 lit pictures (posters, kiosks), 7 and 8 traffic lights, 9 globes */
-  const V3 = (x, y, z) => new THREE.Vector3(x, y, z), glowV = [V3(0, 0, 0), V3(1.7, 1.65, 1.5), V3(1.35, 0.08, 0.05), V3(1.7, 0.75, 0.05), V3(0.2, 0.5, 3.2), V3(1, 1, 1), V3(0.1, 0.1, 0.1), V3(9, 0.5, 0.3), V3(0.3, 7, 2.2), V3(0.3, 0.28, 0.2)], glow = uniformArray(glowV, 'vec3'), shine = uniform(1.2), uNight = uniform(0), uWet = uniform(0), uEye = uniform(new THREE.Vector3());
+  /* what shines, and how much by day and by night: 1 headlamps, 2 tail lamps, 3 indicators, 4 blue lights, 5 street lamps, 6 lit pictures (posters, kiosks), 7, 8, 10 and 11, 12, 13 the traffic lights (red, green, amber of the two directions), 9 globes */
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z), glowV = [V3(0, 0, 0), V3(1.7, 1.65, 1.5), V3(1.35, 0.08, 0.05), V3(1.7, 0.75, 0.05), V3(0.2, 0.5, 3.2), V3(1, 1, 1), V3(0.1, 0.1, 0.1), V3(9, 0.5, 0.3), V3(0.3, 7, 2.2), V3(0.3, 0.28, 0.2), V3(0, 0, 0), V3(0, 0, 0), V3(0, 0, 0), V3(0, 0, 0)], glow = uniformArray(glowV, 'vec3'), shine = uniform(1.2), uNight = uniform(0), uWet = uniform(0), uEye = uniform(new THREE.Vector3());
   glowing.push((k, n, wet) => { glowV[1].set(1.7 + n * 6, 1.65 + n * 5.6, 1.5 + n * 4.4); glowV[2].set(1.35 + n * 4.5, 0.08 + n * 0.2, 0.05 + n * 0.1); shine.value = 1.1 + n * 7; glowV[5].set(1.2 + k * 2.6, 1 + k * 2.1, 0.7 + k * 1.3); glowV[6].setScalar(0.12 + n * 0.5); glowV[9].set(0.25 + n * 5, 0.22 + n * 4.4, 0.17 + n * 3.4); uNight.value = Math.max(0, n - 0.3) * 2.1; uWet.value = wet; });
   say('Tracé des rues…'); await tick(); const D = await mapP; lap('map'); progress(0.4);
-  const G = groundIndex(D), aniso = Math.min(8, renderer.getMaxAnisotropy ? renderer.getMaxAnisotropy() : 4), arr = (o, n) => ({ a: arrayTexture(o.A, o.w, o.h, o.n, true, aniso), b: arrayTexture(o.B, o.wb || o.w, o.wb || o.h, o.n, false, 4), n: o.n });
+  const G = groundIndex(D), aniso = Math.min(8, renderer.getMaxAnisotropy ? renderer.getMaxAnisotropy() : 4), arr = (o, n) => ({ a: arrayTexture(o.A, o.w, o.h, o.n, true, aniso, true), b: arrayTexture(o.B, o.wb || o.w, o.wb || o.h, o.n, false, 4, true), n: o.n });
   const solid = arcSolids().concat(walls(D), G.waters, towerSolids(D)), world = makeWorld(D, solid, G.blocks, G.segs); lap('world');       // what stops the wheels: every wall, the river, the Arc and the feet of the tower
   say('Peinture des façades…'); const M = {}; { const m = await need('town'), g = await need('ground'), detail = new THREE.DataTexture(g.detail.A, g.detail.w, g.detail.h, THREE.RGBAFormat); Object.assign(detail, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, needsUpdate: true });
     Object.assign(M, townMaterials({ ...arr(m.town), detail, eye: uEye, a2c: !lite }, uNight)); M.ground = groundMaterial(arr(g.ground), T.texRoadWear(lite ? 512 : 1024), uWet); M.sheet = M.ground.clone(); Object.assign(M.sheet, { polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 }); }
@@ -83,7 +83,7 @@ async function boot() {
   loadPeople(scene, H, { size: PS, pics: faces, near: touch ? 9 : 20, layer: 2, bright: !touch }).then(c => { crowd.c = c; lap('people'); }, e => console.warn('people not loaded', e));
   const nav = makeNav(D, world, G.rOut); lap('nav'); const audio = makeAudio(), canNet = Q.has('peer') || Q.has('salon') || (self === top && !/claude|anthropic/.test(location.hostname)), net = canNet ? makeNet(Q.get('peer') === 'local' ? { relays: ['ws://127.0.0.1:9001', 'ws://127.0.0.1:9002'] } : {}) : null;
   let shake = 0;
-  const E = { D, world, ride, traffic, nav, scene, camera, bike, $, audio, net, touch, fx,
+  const E = { D, world, ride, traffic, nav, scene, camera, bike, $, audio, net, touch, fx, roof: L.roof,
     // sky.set('night', true, 0.8): the hour (glides there when the second argument is true) and the rain (0..1)
     sky: { set: setDay, get hour() { return L.day; }, get rain() { return L.now.rain; }, get wet() { return L.now.wet; }, get night() { return L.now.night; }, hours: Object.keys(DAYS) }, kick: n => { shake = Math.min(1.6, shake + n); }, oldMic: Q.has('oldmic'), salon: (Q.get('salon') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) }, game = makeGame(E), F = game.foot; lap('game');
   audio.listen(game.bus);
@@ -174,10 +174,11 @@ async function boot() {
       } else { orbit += dt * 0.07; const R = 215, H = 150, cx = me.x * 0.6, cz = me.z * 0.6; camera.position.set(cx + Math.sin(orbit) * R, H, cz + Math.cos(orbit) * R); camera.lookAt(cx, 10, cz); aim(cx + Math.sin(orbit) * R * 0.25, cz + Math.cos(orbit) * R * 0.25); }
     }
     // what is near is detailed, what is far is simple or hidden (on the title screen the whole place is in view)
-    if ((lodT -= dt) <= 0) { lodT = 0.2; const cp = cam ? me : camera.position, mv = Math.hypot(cp.x - lodAt.x, cp.z - lodAt.z); town.update(cp.x, cp.z); distanceCull(floor, cp, moving ? 520 : 900);
-      if (mv > 11 || lodT === 0.2 && furnish) { furnish = false; lodAt.x = cp.x; lodAt.z = cp.z; const far = (moving ? 1 : 1.5) * slim; furniture.update(cp, far); trees.update(cp, touch ? 60 : 85, (touch ? 260 : 420) * far); L.stale = true; } }
+    if ((lodT -= dt) <= 0) { lodT = 0.2; const cp = cam ? me : camera.position, mv = Math.hypot(cp.x - lodAt.x, cp.z - lodAt.z); const high = Math.max(0, Math.min(1, (camera.position.y - 24) / 60)); town.update(cp.x, cp.z, 1 + high * (touch ? 0.2 : 0.5)); distanceCull(floor, cp, (moving ? 520 : 900) + high * 1100);
+      if (mv > 11 || lodT === 0.2 && furnish) { furnish = false; lodAt.x = cp.x; lodAt.z = cp.z; const far = (moving ? 1 : 1.5) * slim * (1 + high * 0.9); furniture.update(cp, far); trees.update(cp, touch ? 60 : 85, (touch ? 260 : 420) * far); L.stale = true; } }
     if ((castT -= dt) <= 0) { castT = 1; scene.traverse(o => { if (o.isMesh && o.castShadow && !o.userData.still) o.layers.enable(2); }); }          // whatever the game puts in the street casts its shadow with the things that move
     town.tick(); uEye.value.copy(camera.position); { const t = now % 560, on = t < 140 || (t > 280 && t < 420); glowV[4].set(on ? 0.25 : 0.03, on ? 0.7 : 0.08, on ? 4 : 0.5); }      // blue lights
+    for (const [ph, r, g, o] of [[0, 7, 8, 10], [1, 11, 12, 13]]) { const s = traffic.light(ph); glowV[r].set(s === 2 ? 9 : 0.12, s === 2 ? 0.5 : 0.01, s === 2 ? 0.3 : 0.01); glowV[g].set(0.01, s === 0 ? 7 : 0.12, s === 0 ? 2.2 : 0.05); glowV[o].set(s === 1 ? 8 : 0.12, s === 1 ? 3.4 : 0.06, 0.02); }
     L.tick(dt); L.eye(cam ? me.x : camera.position.x, cam ? me.z : camera.position.z, camera.position.y, dt); const sk = L.now;
     // ---- what the tyres, the exhaust and the rain throw up ----
     if (riding && view !== 'intro') {
@@ -203,7 +204,7 @@ async function boot() {
     if (moving) { focus.x = me.x; focus.z = me.z; focus.fx = Math.sin(me.a); focus.fz = Math.cos(me.a); } else { focus.x = view === 'intro' ? 0 : me.x * 0.6; focus.z = view === 'intro' ? 0 : me.z * 0.6; focus.fx = focus.fz = 0; }
     ride.parked = F.on; traffic.update(dt, focus, view === 'intro' ? null : ride, F.on && !F.inside ? F : null); game.tick(dt, view);
     // sound: how busy the street is around the listener, a few times per second
-    if ((sndT -= dt) <= 0) { sndT = 0.15; let t = 0, c = 0; for (const v of traffic.veh) if (v.on) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 80) t += Math.min(1, 0.25 + v.v / 12) / (1 + (d / 13) ** 2); } for (const p of traffic.peds) if (p.on && Math.hypot(p.x - me.x, p.z - me.z) < 22) c++; snd.traffic = Math.min(1, t * 0.55); snd.crowd = Math.min(1, c / 7 + (F.sit ? 0.5 : 0)); const pa = game.roam.patrol, M = game.M; snd.siren = pa ? Math.hypot(pa.e.x - me.x, pa.e.z - me.z) : M && M.st.chase && M.npc ? Math.hypot(M.npc.x - me.x, M.npc.z - me.z) : -1; }
+    if ((sndT -= dt) <= 0) { sndT = 0.15; let t = 0, c = 0; for (const v of traffic.veh) if (v.on) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 80) t += Math.min(1, 0.25 + v.v / 12) / (1 + (d / 13) ** 2); } for (const p of traffic.peds) if (p.on && Math.hypot(p.x - me.x, p.z - me.z) < 22) c++; snd.traffic = Math.min(1, t * 0.55); snd.crowd = Math.min(1, c / 7 + (F.sit ? 0.5 : 0)); const pa = game.roam.patrol, M = game.M; snd.siren = game.law.on ? game.law.actors.reduce((m, e) => Math.min(m, Math.hypot(e.x - me.x, e.z - me.z)), 150) : pa ? Math.hypot(pa.e.x - me.x, pa.e.z - me.z) : M && M.st.chase && M.npc ? Math.hypot(M.npc.x - me.x, M.npc.z - me.z) : -1; }
     audio.frame({ dt, kind: drv ? drv.kind : 'bike', rpm: ride.eng === undefined ? ride.rpm : ride.eng, flare: ride.flare || 0, gear: ride.gear, rain: sk.wet, burn: ride.burn > 0.1 ? 1 : 0, v: ride.v, thr: ride.lock || ride.down ? 0 : ride.in.thr, riding: !F.on && view !== 'intro' && !ride.down, far: view === 'intro' ? 400 : drv ? 0 : Math.hypot(F.x - ride.x, F.z - ride.z), squeal: ride.squeal, scrape: ride.scrape, x: me.x, z: me.z, traffic: view === 'intro' ? 0.3 : snd.traffic, crowd: snd.crowd, inside: !!game.roam.inside, siren: snd.siren });
     post.update(sk, blur); post.render();
   }

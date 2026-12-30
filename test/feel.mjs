@@ -62,8 +62,8 @@ const out = await p.evaluate(async () => {
   g.bus.emit('time:set', { to: 'day' }); c.setDay('day'); c.setDay('gold', true); const n0 = H.night;          /* (the game's own clock put back to the morning: it must not start a change of its own during this one) */ let steps = 0, big = 0, prev = H.night, T = performance.now() + 5000; for (let i = 0; i < 30 * 85; i++) { c.frame(T += 33.34); const d = Math.abs(H.night - prev); if (d > 0) steps++; big = Math.max(big, d); prev = H.night; if (i === 30 * 20) ok('twenty seconds into a change of hour, it is not yet a third done', Math.abs(H.night - n0) < 0.12 * 0.34, (H.night - n0).toFixed(3) + ' of 0.12'); }
   ok('a change of hour takes about eighty seconds, in steps too small to see', steps > 2000 && big < 0.0008 && Math.abs(H.night - 0.12) < 1e-6, steps + ' steps, the largest ' + big.toExponential(1));
   // the cost of one environment refresh, and that the same texture is kept
-  const env0 = c.scene.environment; c.setDay('dusk', 4); T = performance.now() + 9000; const times = []; for (let i = 0; i < 30 * 5; i++) { const a = performance.now(); c.frame(T += 33.34); times.push(performance.now() - a); }
-  ok('the light of the sky is redrawn into the same texture (nothing allocated at a change)', !!env0 && c.scene.environment === env0 && H.hour === 'dusk' && Math.abs(H.night - 0.6) < 1e-6, 'night ' + H.night.toFixed(2));
+  const envOf = () => c.L.hemi.userData.city.env.value, env0 = envOf(); c.setDay('dusk', 4); T = performance.now() + 9000; const times = []; for (let i = 0; i < 30 * 5; i++) { const a = performance.now(); c.frame(T += 33.34); times.push(performance.now() - a); }
+  ok('the light of the sky is redrawn into the same texture (nothing allocated at a change)', !!env0 && envOf() === env0 && H.hour === 'dusk' && Math.abs(H.night - 0.6) < 1e-6, 'night ' + H.night.toFixed(2));
   c.setDay('day');
   } catch (e) { out.push('FAIL exception ' + (e.stack || e).slice(0, 700)); }
   return out;

@@ -5,8 +5,9 @@ import * as THREE from 'three/webgpu';
 import { abs, attribute, cameraViewMatrix, cos, float, floor, fract, mix, mod, normalMap, normalize, positionLocal, positionWorld, round, select, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4, dot, max, vertexStage } from 'three/tsl';
 import { GLAY, LAY, ROCK, SIZE, TOWN } from './layers.js';
 
-export function arrayTexture(data, w, h, n, srgb, aniso = 8) {
-  const t = new THREE.DataArrayTexture(data, w, h, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; t.needsUpdate = true; return t;
+// free: once on the graphics card, the copy in memory is let go (they weigh tens of megabytes)
+export function arrayTexture(data, w, h, n, srgb, aniso = 8, free = false) {
+  const t = new THREE.DataArrayTexture(data, w, h, n); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso; t.needsUpdate = true; if (free) t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; return t;
 }
 // arrays as they come from the worker -> a mesh
 export function meshOf(o, mat, cast) {
@@ -41,7 +42,8 @@ export function groundMaterial(T, wear, uWet) {
   const road = step(k, 1.5), tar = step(k, 0.5), soil = step(abs(k.sub(GLAY.grass)), 0.5), worn = mix(float(1), mix(w1.mul(0.7).add(0.65), w1.mul(1.9).add(0.45).mul(w2.mul(0.5).add(0.75)), tar), road), slab = step(abs(k.sub(GLAY.paving)), 0.5), dirt = mix(float(1), w1.mul(0.9).add(0.55), slab), hard = float(1).sub(soil), rain = uWet.mul(hard);
   // puddles gather where the road has sunk
   const pool = smoothstep(float(0.52), float(0.43), w1.mul(0.6).add(w2.mul(0.4))).mul(rain).mul(road.add(slab).min(1));
-  m.colorNode = vec4(A.rgb.mul(attribute('aC', 'vec4').rgb).mul(worn).mul(dirt).mul(float(1).sub(rain.mul(0.42))).mul(float(1).sub(pool.mul(0.35))), 1); m.roughnessNode = mix(mix(B.b, lr, own).mul(float(1).sub(rain.mul(0.38))), float(0.05), pool); m.normalNode = normalMap(vec3(mix(B.rg, vec2(0.5), pool.mul(0.9)), 0.95), vec2(1, 1)); return m;
+  const gl = dot(A.rgb, vec3(0.3, 0.59, 0.11)), base = mix(A.rgb, mix(vec3(gl), A.rgb, 0.62).mul(vec3(0.86, 0.8, 0.72)).mul(w1.mul(0.5).add(0.72)), soil);          // lawns: a tired green, not a carpet
+  m.colorNode = vec4(base.mul(attribute('aC', 'vec4').rgb).mul(worn).mul(dirt).mul(float(1).sub(rain.mul(0.42))).mul(float(1).sub(pool.mul(0.35))), 1); m.roughnessNode = mix(mix(B.b, lr, own).mul(float(1).sub(rain.mul(0.38))), float(0.05), pool); m.normalNode = normalMap(vec3(mix(B.rg, vec2(0.5), pool.mul(0.9)), 0.95), vec2(1, 1)); return m;
 }
 
 // ---------- things put down by the hundred: vehicles, street furniture ----------
@@ -85,10 +87,15 @@ export function bakeModel(root, of = () => ({})) {
    Write into pool.a[name] and set pool.n, then pool.flush(). */
 export class Pool {
   constructor(geo, mat, cap, fields, o = {}) {
-    const g = this.g = new THREE.InstancedBufferGeometry(); for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); if (geo.index) g.setIndex(geo.index); this.a = {}; this.at = []; this.cap = cap; this.n = 0; this.last = 0;
-    for (const k in fields) { const f = String(fields[k]), n = parseInt(f, 10), by = f.endsWith('c'), arr = by ? new Uint8Array(cap * n).fill(255) : new Float32Array(cap * n), at = new THREE.InstancedBufferAttribute(arr, n, by); at.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, at); this.a[k] = arr; this.at.push(at); }
+    const g = this.g = new THREE.InstancedBufferGeometry(); for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]); if (geo.index) g.setIndex(geo.index); this.a = {}; this.f = []; this.cap = cap; this.n = 0; this.last = 0; let w = 0;
+    for (const k in fields) { const f = String(fields[k]), n = parseInt(f, 10), by = f.endsWith('c'), arr = by ? new Uint8Array(cap * n).fill(255) : new Float32Array(cap * n); this.a[k] = arr; this.f.push([k, arr, n, w, by ? 1 / 255 : 1]); w += n; }
+    /* on the graphics card the fields of a copy lie side by side in ONE buffer: WebGPU takes eight vertex buffers at most, and the model itself uses up to six */
+    this.w = w; this.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * w), w, 1); this.buf.setUsage(THREE.DynamicDrawUsage); for (const [k, , n, at] of this.f) g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.buf, n, at));
     g.instanceCount = 0; const m = this.mesh = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.visible = false; m.userData.still = true; if (o.layer != null) m.layers.set(o.layer); if (o.also != null) m.layers.enable(o.also);
   }
-  flush(n = this.n) { this.n = n; this.g.instanceCount = n; this.mesh.visible = n > 0; if (!n && !this.last) return; this.last = n; for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(0, Math.max(1, n) * a.itemSize); a.needsUpdate = true; } }
+  flush(n = this.n) {
+    this.n = n; this.g.instanceCount = n; this.mesh.visible = n > 0; if (!n && !this.last) return; this.last = n; const B = this.buf.array, w = this.w; for (const [, arr, c, at, k] of this.f) for (let i = 0, s = 0, d = at; i < n; i++, d += w) for (let q = 0; q < c; q++) B[d + q] = arr[s++] * k;
+    this.buf.clearUpdateRanges(); this.buf.addUpdateRange(0, Math.max(1, n) * w); this.buf.needsUpdate = true;
+  }
 }
 const S = Math.sqrt; export const colour = (arr, i, c) => { arr[i * 4] = S(c.r) * 255; arr[i * 4 + 1] = S(c.g) * 255; arr[i * 4 + 2] = S(c.b) * 255; };

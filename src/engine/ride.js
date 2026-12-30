@@ -60,6 +60,9 @@ export const PROFILE = {
   sport: { acc: 9.6, top: 74, grip: 8.4, yaw: 0.86, rad: 0.95, nose: 1.3, two: false, back: 3, gears: 6 },
   van: { acc: 3.8, top: 38, grip: 5.2, yaw: 0.64, rad: 1.0, nose: 1.7, two: false, back: 2.6, gears: 5 },
   moto: { acc: 6.4, top: 46, grip: 7.2, yaw: 1.2, rad: 0.5, nose: 0, two: true, back: 1.2, roll: 3, gears: 5, wheelie: 1 },
+  bus: { acc: 2.7, top: 26, grip: 4.4, yaw: 0.42, rad: 1.25, nose: 3.6, two: false, back: 2.2, gears: 5 },
+  truck: { acc: 3.1, top: 30, grip: 4.7, yaw: 0.52, rad: 1.15, nose: 2.6, two: false, back: 2.4, gears: 5 },
+  patrol: { acc: 7.4, top: 58, grip: 7.6, yaw: 0.86, rad: 0.92, nose: 1.3, two: false, back: 3, gears: 6 },
   velo: { acc: 2.6, top: 9.5, grip: 8, yaw: 1.5, rad: 0.4, nose: 0, two: true, back: 1, roll: 3.4, gears: 1 },
 };
 // Thresholds, in m/s of closing speed along the contact normal.

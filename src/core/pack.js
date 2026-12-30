@@ -39,10 +39,12 @@ export function unpack(U) {
 
 /* What the site serves is gzip inside the file itself (a host does not compress a .bin on the way): the browser undoes it as it arrives.
    progress(done 0..1) follows the download. */
-export async function load(url, progress, inflate) {
+// the file as it is once unzipped; load() also reads it
+export async function bytes(url, progress, inflate) {
   const res = await fetch(url); if (!res.ok) throw new Error(url + ' : ' + res.status); const total = +res.headers.get('content-length') || 1.2e6, parts = []; let n = 0;
   if (res.body && res.body.getReader) { const rd = res.body.getReader(); for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; if (progress) progress(Math.min(1, n / total)); } } else parts.push(new Uint8Array(await res.arrayBuffer()));
-  const blob = new Blob(parts), head = new Uint8Array(await blob.slice(0, 2).arrayBuffer()); if (head[0] !== 0x1f || head[1] !== 0x8b) return unpack(new Uint8Array(await blob.arrayBuffer()));        // (already inflated on the way)
-  if (typeof DecompressionStream !== 'undefined') return unpack(new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
-  return unpack(await inflate(new Uint8Array(await blob.arrayBuffer())));
+  const blob = new Blob(parts), head = new Uint8Array(await blob.slice(0, 2).arrayBuffer()); if (head[0] !== 0x1f || head[1] !== 0x8b) return new Uint8Array(await blob.arrayBuffer());        // (already inflated on the way)
+  if (typeof DecompressionStream !== 'undefined') return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  return inflate(new Uint8Array(await blob.arrayBuffer()));
 }
+export const load = async (url, progress, inflate) => unpack(await bytes(url, progress, inflate));

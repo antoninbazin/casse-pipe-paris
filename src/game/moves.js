@@ -27,7 +27,7 @@ export function makeMoves(X, scene) {
     for (const m of [rail, back, well, mast, sign]) m.instanceMatrix.needsUpdate = true; }
 
   // ---------- moving the player on foot ----------
-  const blocked = () => { const M = X.missions.M; return foot.inside ? 'Sors d’abord de la boutique.' : X.drive.cur ? 'Laisse d’abord ce véhicule.' : ride.down ? 'Relève-toi d’abord.' : M && !M.st.foot ? 'Pas pendant cette étape : la mission se fait en selle.' : ''; };
+  const blocked = () => { const M = X.missions.M; return foot.fly ? 'Redescends d’abord.' : foot.inside ? 'Sors d’abord de la boutique.' : X.drive.cur ? 'Laisse d’abord ce véhicule.' : ride.down ? 'Relève-toi d’abord.' : M && !M.st.foot ? 'Pas pendant cette étape : la mission se fait en selle.' : ''; };
   const put = (x, z, a) => { if (X.gear) X.gear.off(); const was = foot.on; Object.assign(foot, { on: true, x, z, a, v: 0, slow: false, sit: 0, y: world.kerb(x, z) }); if (!was) { ride.v = 0; bike.rider.visible = false; X.bus.emit('foot', { on: true }); } X.keep(false); };
   const farBike = () => Math.hypot(X.bikeAt().x - foot.x, X.bikeAt().z - foot.z);
 

@@ -9,6 +9,12 @@ export const MOODS = {
   chase: { bpm: 144, root: [7, 3, 5, 7], minor: true, kick: 'x...x...x...x.x.', snare: '....x.......x...', hat: 'xxxxxxxxxxxxxxxx', bass: '0000002000003020', arp: '3...3...2...3.1.', pad: 0.25, gain: 0.95 },
   race: { bpm: 132, root: [0, 10, 8, 7], minor: true, kick: 'x...x...x...x...', snare: '....x.......x.x.', hat: 'x.x.x.x.x.x.x.xx', bass: '0.0.2.0.0.0.3.2.', arp: '0.2.3.2.0.2.3.1.', pad: 0.3, gain: 0.9 },
   fight: { bpm: 124, root: [5, 5, 8, 3], minor: true, kick: 'x..x..x.x..x..x.', snare: '....x.......x...', hat: '..x...x...x...x.', bass: '0..0..0.0..0..2.', arp: '................', pad: 0.5, gain: 0.9 },
+  // the stations of the radio
+  house: { bpm: 124, root: [0, 0, 5, 3], minor: true, kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.', bass: '..0...0.2.0...0.', arp: '3..2..1.3..2..0.', pad: 0.7, gain: 0.85 },
+  jazz: { bpm: 112, root: [2, 7, 0, 5], minor: false, kick: 'x.........x.....', snare: '......x.......x.', hat: 'x..xx..xx..xx..x', bass: '0...1...2...3...', arp: '..3.2..1..2.3..1', pad: 0.55, gain: 0.8, soft: true },
+  lofi: { bpm: 78, root: [5, 3, 0, 7], minor: true, kick: 'x......x..x.....', snare: '....x.......x...', hat: 'x.x.x.xxx.x.x.x.', bass: '0.....0...2.....', arp: '3...1.....2...1.', pad: 1, gain: 0.8, soft: true },
+  rock: { bpm: 142, root: [0, 3, 5, 0], minor: true, kick: 'x.x...x.x.x...x.', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', bass: '0000000022222222', arp: '3.3.2.3.1.1.2.0.', pad: 0.3, gain: 0.95 },
+  disco: { bpm: 118, root: [0, 5, 3, 7], minor: false, kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..xx..xx..xx..xx', bass: '0.3.0.3.0.3.0.3.', arp: '3.2.3...1.2.1...', pad: 0.8, gain: 0.85 },
   shop: { bpm: 104, root: [3, 0, 5, 10], minor: false, kick: 'x.....x...x.....', snare: '..x...x...x..x..', hat: 'x.x.x.x.x.x.x.x.', bass: '0...2...0..3.2..', arp: '2.3.1...3.2.0...', pad: 0.4, gain: 0.8, soft: true },
 };
 const hz = n => 55 * 2 ** (n / 12);                      // n semitones above A1

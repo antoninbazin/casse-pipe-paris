@@ -257,7 +257,7 @@ export function buildBike(arg = {}, lod = 0) {
     const r = c.rider || {}; set('jacket', r.jacket_c); set('jeans', r.jeans_c); set('helmet', r.helmet_c); set('pack', r.pack_c); set('skin', r.skin); set('glove', r.glove_c); set('boot', r.boot_c); set('hivis', r.hivis_c); if (r.visor != null) { m.visor.color.set(r.visor); } plateText(c.plate); };
   /* (re)build from a spec: { model, paint, paint2, finish, rim, seat, plate, parts: { screen, cases, top, guards, crash, can },
      rider: { helmet, jacket, pack, build, height, jacket_c, jeans_c, helmet_c, visor, pack_c, skin… } }. Colours alone do not rebuild. */
-  const shape = s => JSON.stringify([s.model, s.parts, s.rider && [s.rider.helmet, s.rider.jacket, s.rider.pack, s.rider.build, s.rider.height]]);
+  const shape = s => JSON.stringify([s.model, s.parts, s.rider && [s.rider.helmet, s.rider.jacket, s.rider.pack, s.rider.build, s.rider.height, s.rider.skin]]);
   function set(next = {}) {
     const model = MODELS[next.model] ? next.model : (spec && spec.model) || 'gt', base = !spec || spec.model !== model ? defaultSpec(model) : spec, was = spec ? shape(spec) : '';
     spec = { ...base, ...next, model, parts: { ...(base.parts || {}), ...(next.parts || {}) }, rider: { ...(base.rider || {}), ...(next.rider || {}) } }; T = MODELS[model];

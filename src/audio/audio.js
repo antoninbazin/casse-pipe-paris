@@ -7,7 +7,7 @@
 import { MOODS, makeMusic } from './music.js';
 
 export function makeAudio(opt = {}) {
-  let ac = null, out = null, B = null, N = null, eng = null, layer = null, music = null, lis = { x: 0, z: 0 }, birdT = 3, sirenOn = false, sirenT = 0, wind = 0, inside = false, moodBase = null, moodOver = null;
+  let ac = null, out = null, B = null, N = null, eng = null, layer = null, music = null, lis = { x: 0, z: 0 }, birdT = 3, sirenOn = false, sirenT = 0, wind = 0, inside = false, moodBase = null, moodOver = null, moodRadio = null;
   const flags = { sfx: 1, amb: 1, mus: 1 }, vol = { sfx: 0.9, amb: 0.8, mus: 0.55 }, MASTER = 0.6;
   const noiseBuf = (len, brown) => { const b = ac.createBuffer(1, Math.floor(ac.sampleRate * len), ac.sampleRate), d = b.getChannelData(0); let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w; } return b; };
   const loop = (buf, dest) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.connect(dest); s.start(); return s; };
@@ -33,8 +33,10 @@ export function makeAudio(opt = {}) {
     loop(N.white, filt('bandpass', 1900, 9, layer.squeal)); loop(N.white, filt('highpass', 2600, 0, layer.scrape)); loop(N.brown, filt('lowpass', 180, 0, layer.rumble));
     layer.trafficF = filt('bandpass', 420, 0.5, layer.traffic); loop(N.brown, layer.trafficF); loop(N.white, filt('lowpass', 900, 0, gainTo(layer.traffic, 0.12)));
     { const f1 = filt('bandpass', 520, 2.2, layer.crowd), f2 = filt('bandpass', 1500, 3, gainTo(layer.crowd, 0.5)); loop(N.brown, f1); loop(N.white, gainTo(f2, 0.25)); const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 3.1; lg.gain.value = 180; l.connect(lg).connect(f1.frequency); l.start(); }
+    /* a helicopter: a low rumble chopped eleven times a second, and the whine of the turbine */
+    { layer.rotor = gainTo(B.sfx); const chop = gainTo(layer.rotor, 0.5), l = ac.createOscillator(), lg = ac.createGain(); l.type = 'sawtooth'; l.frequency.value = 11.5; lg.gain.value = 0.5; l.connect(lg).connect(chop.gain); l.start(); loop(N.brown, filt('lowpass', 420, 0.8, chop)); loop(N.white, filt('bandpass', 1500, 6, gainTo(layer.rotor, 0.05))); }
     { const o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 435; o.connect(filt('lowpass', 1600, 0, layer.siren)); o.start(); layer.sirenO = o; }
-    music = makeMusic(ac, B.mus, N); apply(true); music.set(flags.mus ? moodOver || moodBase : null); return true;
+    music = makeMusic(ac, B.mus, N); apply(true); music.set(flags.mus ? moodOver || moodBase || moodRadio : null); return true;
   }
   // ---------- one-shot effects ----------
   const tone = (dest, f, t0, len, type = 'sine', g = 0.08, f2) => { const o = ac.createOscillator(), a = ac.createGain(), t = ac.currentTime + t0; o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + len); a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(0.0006, t + len); o.connect(a).connect(dest); o.start(t); o.stop(t + len + 0.03); };
@@ -52,6 +54,7 @@ export function makeAudio(opt = {}) {
     hit: d => { burst(d, 0, 0.09, 0.4, 'lowpass', 520); tone(d, 150, 0, 0.12, 'sine', 0.2, 70); }, swing: d => burst(d, 0, 0.14, 0.2, 'bandpass', 500, 1.5, 1700),
     step: d => burst(d, 0, 0.05, 0.16, 'lowpass', 950), stepSoft: d => burst(d, 0, 0.05, 0.08, 'lowpass', 700),
     cash: d => { burst(d, 0, 0.03, 0.12, 'highpass', 4000); tone(d, 1320, 0.03, 0.25, 'sine', 0.06); tone(d, 1760, 0.1, 0.4, 'sine', 0.06); }, bell: d => { tone(d, 2100, 0, 0.9, 'sine', 0.05); tone(d, 2637, 0.02, 0.7, 'sine', 0.04); tone(d, 2100, 0.28, 0.8, 'sine', 0.04); },
+    siren2: d => { for (let i = 0; i < 4; i++) tone(d, i % 2 ? 580 : 435, i * 0.4, 0.38, 'square', 0.035); },
     warn: d => { for (let i = 0; i < 3; i++) tone(d, 1568, i * 0.16, i === 2 ? 0.16 : 0.09, 'square', 0.055); },          // a radar ahead and too much speed
     shot: d => { burst(d, 0, 0.05, 0.55, 'highpass', 1200); burst(d, 0.005, 0.35, 0.4, 'lowpass', 1500, 0, 300); tone(d, 140, 0, 0.16, 'sine', 0.25, 50); },
     pop: d => { burst(d, 0, 0.06, 0.4, 'bandpass', 1800, 1); tone(d, 600, 0, 0.05, 'square', 0.08, 200); },
@@ -78,17 +81,20 @@ export function makeAudio(opt = {}) {
   // an effect heard from where it happens: quieter with distance, silent beyond 160 m
   const at = (k, x, z, a) => { if (!FX[k] || !ac) return; const d = Math.hypot(x - lis.x, z - lis.z); if (d > 160) return; const bus = AMB[k] ? 'amb' : 'sfx'; if (!flags[bus]) return; const g = gainTo(B[bus], 1 / (1 + (d / 14) ** 2)); try { FX[k](g, a); } catch (e) { /* no sound */ } };
 
-  const setMood = () => { if (music) music.set(flags.mus ? moodOver || moodBase : null); };
+  const setMood = () => { if (music) music.set(flags.mus ? moodOver || moodBase || moodRadio : null); };
   const A = {
     start, play, at, voice, get on() { return !!flags.sfx; }, get ctx() { return ac; }, flags, MOODS,
     set(f) { Object.assign(flags, { sfx: f.sfx ? 1 : 0, amb: f.amb ? 1 : 0, mus: f.mus ? 1 : 0 }); apply(!!opt.ctx); setMood(); },
     mood(m, over) { if (over) moodOver = m; else moodBase = m; setMood(); },
+    radio(m) { moodRadio = m && MOODS[m] ? m : null; setMood(); },
+    // k: 0..1, how loud the blades of a helicopter are
+    rotor(k) { if (layer) layer.rotor.gain.setTargetAtTime(k * 0.34, ac.currentTime, 0.15); },
     schedule(sec) { if (music) music.schedule(sec); },
     // s: { dt, v, thr, riding, far, squeal, scrape, x, z, traffic (0..1 how much moves nearby), crowd (0..1), inside, siren (distance or -1) }
     wind(k) { wind = k ? 1 : 0; },
     frame(s) {
       if (!ac) return; const t = ac.currentTime, set = (p, v, k = 0.08) => p.setTargetAtTime(v, t, k); lis.x = s.x; lis.z = s.z;
-      const car = s.kind === 'car' || s.kind === 'sport' || s.kind === 'van', span = car ? 11 : 9, real = s.rpm !== undefined, gear = real ? s.gear || 0 : Math.min(5, Math.floor(s.v / span)), rpm = real ? Math.min(1.05, s.rpm) : (s.v - gear * span) / span, f = (real ? 40 + rpm * 104 + gear * 2 + s.thr * 5 : 44 + rpm * 60 + gear * 7 + s.thr * 5) * (car ? 0.72 : s.kind === 'moto' ? 1.25 : 1), quiet = s.kind === 'velo' ? 0 : car ? 0.8 : 1;
+      const big = s.kind === 'bus' || s.kind === 'truck', car = big || s.kind === 'car' || s.kind === 'sport' || s.kind === 'van' || s.kind === 'patrol', span = car ? 11 : 9, real = s.rpm !== undefined, gear = real ? s.gear || 0 : Math.min(5, Math.floor(s.v / span)), rpm = real ? Math.min(1.05, s.rpm) : (s.v - gear * span) / span, f = (real ? 40 + rpm * 104 + gear * 2 + s.thr * 5 : 44 + rpm * 60 + gear * 7 + s.thr * 5) * (big ? 0.5 : car ? 0.72 : s.kind === 'moto' ? 1.25 : 1), quiet = s.kind === 'velo' ? 0 : car ? 0.8 : 1;
       set(eng.o1.frequency, f, 0.05); set(eng.o2.frequency, f * 1.012 + 0.6, 0.05); set(eng.sub.frequency, f / 2, 0.05); set(eng.lp.frequency, 260 + rpm * 600 + s.thr * 900, 0.07); set(eng.rough.gain, 0.2 + s.thr * 0.6);
       set(eng.g.gain, s.inside ? 0 : s.riding ? (0.05 + s.thr * 0.075 + rpm * 0.018 + (s.flare || 0) * 0.09) * quiet : 0.03 / (1 + (s.far || 0) * 0.3), 0.04);          // (flare: the bark of a blip)
       const w = s.riding ? Math.min(1, s.v / 34) : 0; set(layer.wind.gain, w * w * 0.16 * wind);          /* the wind in the helmet: off unless the player asks for it in the options */ set(layer.windF.frequency, 380 + w * 900, 0.2);

@@ -8,7 +8,7 @@ const CS = 150, TS = 3;
 export function makeWorkers(url, base, onError) {
   const W = [0, 1].map(() => ({ w: new Worker(url), busy: 0 })), on = new Map(), kept = [], emit = m => { const l = on.get(m.t); if (l) l(m); else kept.push(m); };       // a message nobody waits for yet is kept until somebody does
   for (const q of W) { q.w.onmessage = e => { const m = e.data; if (m.t === 'error') { console.error('worker', m.of, m.text); if (onError) onError(m); } if (m.id != null) q.busy--; emit(m); }; q.w.onerror = e => { console.error('worker', e.message); if (onError) onError(e); }; }
-  return { on(t, f) { on.set(t, f); for (let i = 0; i < kept.length; i++) if (kept[i].t === t) f(kept.splice(i--, 1)[0]); }, need: t => new Promise(r => { const f = m => { on.delete(t); r(m); }, i = kept.findIndex(m => m.t === t); if (i >= 0) r(kept.splice(i, 1)[0]); else on.set(t, f); }), post: (i, m) => W[i].w.postMessage({ base, ...m }), job(m) { const q = W[0].busy <= W[1].busy ? W[0] : W[1]; q.busy++; q.w.postMessage({ base, ...m }); }, idle: n => W.reduce((s, q) => s + Math.max(0, n - q.busy), 0) };
+  return { on(t, f) { on.set(t, f); for (let i = 0; i < kept.length; i++) if (kept[i].t === t) f(kept.splice(i--, 1)[0]); }, need: t => new Promise(r => { const f = m => { on.delete(t); r(m); }, i = kept.findIndex(m => m.t === t); if (i >= 0) r(kept.splice(i, 1)[0]); else on.set(t, f); }), post: (i, m, own) => W[i].w.postMessage({ base, ...m }, own || []), job(m) { const q = W[0].busy <= W[1].busy ? W[0] : W[1]; q.busy++; q.w.postMessage({ base, ...m }); }, idle: n => W.reduce((s, q) => s + Math.max(0, n - q.busy), 0) };
 }
 
 export function makeTown(scene, WK, M, opt = {}) {
@@ -31,9 +31,9 @@ export function makeTown(scene, WK, M, opt = {}) {
     cells, tiles,
     /* (x, z): where the camera is; called several times a second. The nearest and most needed pieces are asked for first; each worker has two
        orders at most in hand, so that a change of direction is taken into account at once. */
-    update(x, z) {
+    update(x, z, k = 1) {
       here.x = x; here.z = z; if (!known) return;
-      const want = []; for (const t of tiles.values()) { const d = distTo(t.x, t.z, CS * TS / 2, x, z); if (t.mesh && d > GONE) { free(t.mesh); t.mesh = null; t.index = null; } else if (!t.mesh && !t.ask && d < SEE) want.push([d < 300 ? d - 500 : d + 60, t, 0]); }
+      const want = []; for (const t of tiles.values()) { const d = distTo(t.x, t.z, CS * TS / 2, x, z); if (t.mesh && d > GONE * k) { free(t.mesh); t.mesh = null; t.index = null; } else if (!t.mesh && !t.ask && d < SEE * k) want.push([d < 300 ? d - 500 : d + 60, t, 0]); }
       for (const c of cells.values()) { const d = distTo(c.x, c.z, CS / 2, x, z); if (d > FAR) { if (c.lvl) { drop(c); sift(c.tile); } c.ask = 0; continue; } const w = d < HERO || (c.lvl === 2 && d < HERO + 45) ? 2 : d < NEAR || c.lvl ? 1 : 0; if (w && c.lvl !== w && c.ask !== w) want.push([d + (c.lvl ? (w === 1 ? 420 : 40) : 0), c, w]); }
       if (!want.length) return; let n = WK.idle(2); if (!n) return; want.sort((a, b) => a[0] - b[0]);
       for (const [, o, w] of want) { if (!n--) break; if (w) { o.ask = w; WK.job({ t: 'cell', id: ++id, k: o.k, lvl: w }); } else { o.ask = true; farJobs.set(++id, o); WK.job({ t: 'far', id, ks: o.cells.map(c => c.k) }); } }
@@ -41,7 +41,7 @@ export function makeTown(scene, WK, M, opt = {}) {
     // every frame: one finished piece at a time goes to the graphics card
     tick(n = 1) { while (n-- > 0 && arrived.length) show(arrived.shift()); if (waits.length) waits = waits.filter(w => { if (settled(w.x, w.z, w.r)) { w.ok(); return false; } return true; }); },
     // resolves when everything within r metres of (x, z) is in place
-    settle(x, z, r = 200) { return new Promise(ok => { waits.push({ x, z, r, ok }); const go = () => { if (!waits.some(w => w.ok === ok)) return; api.update(x, z); api.tick(4); setTimeout(go, 12); }; go(); }); },
+    settle(x, z, r = 200) { r = Math.min(r, NEAR - 8); return new Promise(ok => { waits.push({ x, z, r, ok }); const go = () => { if (!waits.some(w => w.ok === ok)) return; api.update(x, z); api.tick(4); setTimeout(go, 12); }; go(); }); },
     get known() { return known; }, get busy() { return arrived.length > 0 || farJobs.size > 0; },
     get loaded() { let n = 0; for (const c of cells.values()) if (c.lvl) n++; return n; }, get stands() { let n = 0; for (const t of tiles.values()) if (t.mesh) n += t.cells.length; return n; },
   };

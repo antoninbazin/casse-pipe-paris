@@ -3,23 +3,23 @@
 // A theft makes the player wanted for a while: patrols keep coming until they are lost long enough, or until the fine.
 import { PROFILE } from '../engine/ride.js';
 
-const KIND = { city: 'car', hatch: 'car', saloon: 'car', estate: 'car', suv: 'car', coupe: 'car', kangoo: 'car', taxi: 'car', van: 'van', sport: 'sport', cabrio: 'car', retro: 'car', micro: 'car', ev: 'car', limo: 'car', pickup: 'car', poste: 'car', ambul: 'van', moto: 'moto', velo: 'velo' , motoP: 'moto', scootP: 'moto', scoot: 'moto', scootL: 'moto', motoS: 'moto', motoT: 'moto', motoC: 'moto', motoA: 'moto', motoF: 'moto', motoM: 'moto', motoG: 'moto', motoV: 'moto', motoAP: 'moto' };
+const KIND = { city: 'car', hatch: 'car', saloon: 'car', estate: 'car', suv: 'car', coupe: 'car', kangoo: 'car', taxi: 'car', van: 'van', sport: 'sport', cabrio: 'car', retro: 'car', micro: 'car', ev: 'car', limo: 'car', pickup: 'car', poste: 'car', ambul: 'van', police: 'patrol', bus: 'bus', truck: 'truck', benne: 'truck', moto: 'moto', velo: 'velo' , motoP: 'moto', scootP: 'moto', scoot: 'moto', scootL: 'moto', motoS: 'moto', motoT: 'moto', motoC: 'moto', motoA: 'moto', motoF: 'moto', motoM: 'moto', motoG: 'moto', motoV: 'moto', motoAP: 'moto' };
 const RIDDEN = { motoP: 'moto', scootP: 'scoot', moto: 'moto', scoot: 'scoot', motoAP: 'motoA', motoA: 'motoA', motoF: 'motoF', motoM: 'motoM', motoG: 'motoG', motoS: 'motoS', motoT: 'motoT', motoC: 'motoC' }, EMPTY = { moto: 'motoP', scoot: 'scootP', motoA: 'motoAP' };          // a two-wheeler with somebody on it / left at the kerb
 // what each kind is called on screen, and the fine when caught with it
-export const WORDS = { car: ['la voiture', 'cette voiture', 250], sport: ['la supercar', 'cette supercar', 600], van: ['la camionnette', 'cette camionnette', 250], moto: ['le deux-roues', 'ce deux-roues', 150], scoot: ['le scooter', 'ce scooter', 150], velo: ['le vélo', 'ce vélo', 60] };
+export const WORDS = { car: ['la voiture', 'cette voiture', 250], sport: ['la supercar', 'cette supercar', 600], van: ['la camionnette', 'cette camionnette', 250], bus: ['le bus', 'ce bus', 700], truck: ['le camion', 'ce camion', 450], patrol: ['la voiture de police', 'cette voiture de police', 900], moto: ['le deux-roues', 'ce deux-roues', 150], scoot: ['le scooter', 'ce scooter', 150], velo: ['le vélo', 'ce vélo', 60] };
 const WANTED = 150;                                                        // seconds of police attention after a theft
 
 export function makeDrive(X) {
   const { ride, traffic, foot, world, bike, G } = X, D = { cur: null, home: null, left: [], actors: [], wanted: 0 };
   // what could be taken from where the player stands: { o, src } from the street, or { e } for a vehicle left earlier
   D.target = () => {
-    if (!foot.on || foot.inside || foot.sit || foot.down > 0) return null;
+    if (!foot.on || foot.fly || foot.inside || foot.sit || foot.down > 0) return null;
     for (const e of D.left) if ((e.job || !X.missions.M) && Math.hypot(e.x - foot.x, e.z - foot.z) < e.len / 2 + 1.6) return { e, kind: e.kind }; if (X.missions.M) return null;
     const t = traffic.nearVehicle(foot.x, foot.z, 1.2); if (!t || !KIND[t.o.type.key]) return null; t.kind = KIND[t.o.type.key]; return t;
   };
   D.take = t => {
     if (!t || D.cur) return; let e = t.e;
-    if (!e) { const i = traffic.take(t.o); if (!i) return; e = X.vehicle(i.key, i.x, i.z, i.a); e.col = i.col; e.kind = KIND[i.key]; D.actors.push(e); D.wanted = WANTED; X.roam.addHeat(3); X.say(null, 'Tu prends ' + WORDS[e.kind][0] + '. Quelqu’un a vu, la police est prévenue : tiens vingt secondes sans te faire rattraper et elle laisse tomber, ou abandonne le véhicule.', 6500); X.bus.emit('alarm', { x: e.x, z: e.z }); }
+    if (!e) { const i = traffic.take(t.o); if (!i) return; e = X.vehicle(i.key, i.x, i.z, i.a); e.col = i.col; e.kind = KIND[i.key]; D.actors.push(e); D.wanted = WANTED; X.roam.addHeat(3); if (i.key === 'police') { D.wanted = 0; X.law.crime(3, 'Tu viens de voler une voiture de police. Avec le café du brigadier encore chaud dedans.'); } else X.say(null, 'Tu prends ' + WORDS[e.kind][0] + '. Quelqu’un a vu, la police est prévenue : tiens vingt secondes sans te faire rattraper et elle laisse tomber, ou abandonne le véhicule.', 6500); X.bus.emit('alarm', { x: e.x, z: e.z }); }
     else D.left.splice(D.left.indexOf(e), 1);
     D.home = { x: ride.x, z: ride.z, a: ride.a, y: world.kerb(ride.x, ride.z), v: 0, lean: 0, steer: 0, pitch: 0, bump: 0 };
     Object.assign(ride, { x: e.x, z: e.z, a: e.a, v: 0, lean: 0, steer: 0, down: null, prof: PROFILE[e.kind] }); ride.ev.length = 0;
@@ -40,6 +40,9 @@ export function makeDrive(X) {
     const e = D.cur || D.left.find(q => Math.hypot(q.x - X.me.x, q.z - X.me.z) < 30); if (!e || !D.wanted) return null; if (D.cur) D.leave(true);
     D.left.splice(D.left.indexOf(e), 1); D.actors.splice(D.actors.indexOf(e), 1); D.wanted = 0; return [WORDS[e.kind][2], 'Vol de véhicule : ' + WORDS[e.kind][2] + ' € d’amende, et on reprend ' + WORDS[e.kind][0] + '.'];
   };
+  // a car brought to the nearest street, keys in it: nobody is looking for this one
+  D.bring = () => { const nav = X.nav; let best = null; for (let k = 0; k < 40 && !best; k++) { const a = k * 2.4, d = 5 + k * 1.3, n = nav.nodes[nav.nearest(foot.x + Math.sin(a) * d, foot.z + Math.cos(a) * d)]; if (n && Math.hypot(n[0] - foot.x, n[1] - foot.z) < 70 && Math.hypot(n[0] - foot.x, n[1] - foot.z) > 3 && !world.hit(n[0], n[1], 1.3) && !traffic.hit(n[0], n[1], 1.6) && !(world.kerb(n[0], n[1]) > 0.02)) best = n; } if (!best) return null;
+    const e = X.vehicle(['cabrio', 'suv', 'coupe', 'saloon', 'ev'][Math.floor(Math.random() * 5)], best[0], best[1], Math.atan2(foot.x - best[0], foot.z - best[1]) + 1.57); e.col = e.type.cols[Math.floor(Math.random() * e.type.cols.length)]; e.kind = KIND[e.type.key]; e.t = X.clock(); D.actors.push(e); D.left.push(e); return e; };
   // the player's own bike brought next to them (Lélé's van, for a fee)
   D.fetch = () => { const me = X.me; let p = null; for (const [dx, dz] of [[2.4, 0], [-2.4, 0], [0, 2.4], [0, -2.4], [3.4, 3.4], [-3.4, -3.4]]) if (!world.hit(me.x + dx, me.z + dz, 0.9) && !traffic.hit(me.x + dx, me.z + dz, 0.9)) { p = { x: me.x + dx, z: me.z + dz, a: me.a }; break; } if (!p) return false; if (D.cur) Object.assign(D.home, p, { y: world.kerb(p.x, p.z) }); else Object.assign(ride, p, { v: 0, lean: 0 }); return true; };
   D.tick = (dt, playing) => {

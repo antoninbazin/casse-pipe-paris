@@ -37,6 +37,11 @@ import { makeCoop } from './coop.js';
 import { makeSpots } from './spots.js';
 import { makeEvents } from './events.js';
 import { makePhone } from './phone.js';
+import { makeLaw } from './law.js';
+import { makeSky } from './sky.js';
+import { makeJobs } from './jobs.js';
+import { makeBiz } from './biz.js';
+import { makeRadio } from './radio.js';
 
 const SAVE_KEY = 'cp2-save2', OFF_MAP = ['depart', 'periph', 'campagne', 'souterrain', 'boutique', 'bri'];          // side jobs of the first game that tell of places outside this map
 const BLANK = () => ({ v: 3, money: 80, xp: 0, chap: 0, done: {}, medal: {}, best: {}, paint: 0, own: [0], gear: ['j0', 'h0'], look: { top: 0x23262b, helmet: 0xe9e9e4, leg: 0x1f2a3d }, char: 'bleu', tone: 0, inv: {}, stickers: {}, sights: {}, wheels: {}, rare: {}, street: { met: {}, f: {}, n: {}, inv: {}, cash: {}, pop: {}, at: {} }, seen: -1, gn: 1, up: { b: 0, a: 0, g: 0 }, name: 'Le Bleu', snd: 1, amb: 1, mus: 1, forme: 100, clean: 0, plan: 0, diff: 1, hp: 100, bikes: ['gt'], bike: 'gt', act: {}, stat: {}, tro: {}, radar: {}, jumps: {}, style: 0, flags: {}, debt: 12000, steer: 0, at: null, cp: null, named: 0, room: '' });
@@ -47,10 +52,11 @@ export function makeGame(E) {
   let clock = 0, gps = null, gpsT = 0, mmT = 0, near = null; const trail = [];
 
   // ---------- the shared context ----------
-  const person = (who, x, z, a) => { const l = LOOK[who] || [0x23262b, 0x1f2a3d]; return { x, z, a, ph: 0, sp: 0, s: 1, y: world.kerb(x, z), top: C(l[0]), leg: C(l[1]), skin: C(0xffffff), bag: false }; };
+  const person = (who, x, z, a) => { const l = LOOK[who] || [0x23262b, 0x1f2a3d]; return { who, x, z, a, ph: 0, sp: 0, s: 1, y: world.kerb(x, z), top: C(l[0]), leg: C(l[1]), skin: C(0xffffff), bag: false }; };
   const vehicle = (type, x, z, a, col) => { const T = traffic.types[type]; return { type: T, x, z, a, len: T.len, wid: T.wid, col: col == null ? T.cols[0] : C(col) }; };
   const X = {
     E, $, D, world, ride, traffic, nav, PL, bike, audio, bus, G, touch, WHO, QUIZ, scene, trail, actors: [], npcs: [], person, vehicle, STORY,
+    V3: (x, y, z) => new THREE.Vector3(x, y, z), arcA: 1.1175,
     get diff() { return DIFFS[G.diff] || DIFFS[1]; },                   // the difficulty in force (content/items.js)
     clock: () => clock, save: () => store.save(), wipe: () => store.wipe(), hash: hashStr, rng: mulberry32,
     keys: touch ? { e: '', f: '', act: 'touche le bouton', punch: 'bouton TAPER', slow: 'bouton AU PAS' } : { e: ' (Entrée)', f: ' (F)', act: 'Entrée', punch: 'touche T', slow: 'touche H' },
@@ -83,6 +89,8 @@ export function makeGame(E) {
   const roam = X.roam = makeRoam(X, scene), drive = X.drive = makeDrive(X), social = X.social = makeSocial(X, net), talkie = X.talkie = makeTalkie(X, net); X.bikeAt = () => drive.pose || ride;
   const moves = X.moves = makeMoves(X, scene), gear = X.gear = makeGear(X, scene), rares = X.rares = makeRares(X, scene), street = X.street = makeStreet(X, scene);          // the metro and the taxi; rollers, skate and kick scooter; the rare machines of the streets
   const spots = X.spots = makeSpots(X, scene), style = X.style = makeStyle(X), wear = X.wear = makeWear(X), custom = X.custom = makeCustom(X), events = X.events = makeEvents(X), phone = X.phone = makePhone(X), party = X.party = makeParty(X, net), coop = X.coop = makeCoop(X, net);
+  const law = X.law = makeLaw(X, scene), sky = X.sky = makeSky(X, scene), jobs = X.jobs = makeJobs(X), biz = X.biz = makeBiz(X), radio = X.radio = makeRadio(X);          // the open city: serious police, things that fly, trades, money that works, the radio
+  const gone = [];
   X.flag = (k, v = 1) => { if (missions.M) missions.M.flags[k] = v; G.flags[k] = v; }; X.has = k => !!((missions.M && missions.M.flags[k]) || G.flags[k]); X.effect = e => { if (e.money) { G.money += e.money; audio.play('cash'); } if (e.debt) G.debt = Math.max(0, (G.debt || 0) - e.debt); };
   Object.assign(X, { quiz: screens.quiz, talk: screens.talk, qte: screens.qte, done: missions.done, penalty: n => { if (missions.M) missions.M.stepT += n; },
     carrying: () => (missions.M && missions.M.st.carry) || '', wanted: (shop, item) => { const w = missions.M && missions.M.want; return !!w && w.shop === shop && w.item === item; }, sitting: () => !!missions.M && goalOf(missions.M.st) === 'sit' });
@@ -106,10 +114,10 @@ export function makeGame(E) {
     for (const e of ride.ev) {
       if (e.k === 'hit') {
         const o = e.o; if (e.into > 1.5) bang = true; if (e.into > IMPACT.bump) { wear.hurt(e.kind === 'ped' ? 1 : e.into * 1.3); style.lose(); E.kick(Math.min(1, e.into / 7)); E.fx.burst('spark', 6, ride.x + Math.sin(ride.a) * 0.6, 0.6, ride.z + Math.cos(ride.a) * 0.6, e.nx * 3, 1.5, e.nz * 3, 4); }
-        if (e.kind === 'ped') { if (e.v > 2 && o && !(o.down > 0)) { o.down = 3; audio.play('hit'); roam.addHeat(1.5, 'Tu as renversé quelqu’un : ça va se savoir…'); ui.say('passant', 'Mais ça va pas ?! C’est un trottoir !', 2600); } }
-        else if (e.kind === 'veh') { if (e.into > 1.2 && o) { o.hitT = Math.max(o.hitT || 0, 3.5); o.side = Math.random() < 0.5 ? -1 : 1; audio.play(e.into > IMPACT.bump ? 'crunch' : 'thud'); bus.emit('carhorn', { x: o.x, z: o.z, big: o.big }); if (e.into > 3) roam.addHeat(0.4); } }
-        else if (e.kind === 'parked') { if (e.into > 1.2) audio.play(e.into > IMPACT.bump ? 'crunch' : 'thud'); if (e.into > 2.5 && o) bus.emit('alarm', { x: o.x, z: o.z }); }
-        else if (e.into > 1.2) audio.play(e.into > IMPACT.bump ? 'crunch' : 'thud');
+        if (e.kind === 'ped') { if (e.v > 2 && o && !(o.down > 0)) { o.down = 3; audio.play('hit'); if (!law.on && !missions.M) { gone.push(clock); while (gone.length && clock - gone[0] > 60) gone.shift(); if (gone.length >= 4) { gone.length = 0; law.crime(3, 'Quatre passants en une minute. Ce n’est plus de la distraction.'); } } roam.addHeat(1.5, 'Tu as renversé quelqu’un : ça va se savoir…'); ui.say('passant', 'Mais ça va pas ?! C’est un trottoir !', 2600); } }
+        else if (e.kind === 'veh') { if (o) law.rammed(o, e.into); if (e.into > 1.2) jobs.shock(e.into); if (e.into > 1.2 && o && !o.cop) { o.hitT = Math.max(o.hitT || 0, 3.5); o.side = Math.random() < 0.5 ? -1 : 1; audio.play(e.into > IMPACT.bump ? 'crunch' : 'thud'); bus.emit('carhorn', { x: o.x, z: o.z, big: o.big }); if (e.into > 3) roam.addHeat(0.4); } }
+        else if (e.kind === 'parked') { if (e.into > 1.2) jobs.shock(e.into); if (e.into > 1.2) audio.play(e.into > IMPACT.bump ? 'crunch' : 'thud'); if (e.into > 2.5 && o) bus.emit('alarm', { x: o.x, z: o.z }); }
+        else if (e.into > 1.2) { jobs.shock(e.into); audio.play(e.into > IMPACT.bump ? 'crunch' : 'thud'); }
       } else if (e.k === 'fall') {
         if (missions.M) missions.M.crashes++; bang = true; bike.rider.visible = false; audio.play('crash'); ui.shake(); E.kick(1.3); style.lose(); G.stat.falls++; wear.hurt(9 + e.v * 0.75); bus.emit('fall', e);
         E.fx.burst('spark', 14, ride.x, 0.3, ride.z, Math.sin(ride.a) * e.v * 0.3, 2, Math.cos(ride.a) * e.v * 0.3, 5); E.fx.burst('dust', 8, ride.x, 0.2, ride.z, 0, 0.6, 0, 3);
@@ -124,14 +132,14 @@ export function makeGame(E) {
 
   // ---------- keys and buttons ----------
   function horn() { if (foot.on) { if (foot.sit || foot.inside) return; foot.slow = !foot.slow; return ui.say(null, foot.slow ? 'Tu marches au pas.' : 'Tu peux courir.', 1500, { quiet: true }); } if (ride.down) return; audio.play('horn'); bus.emit('horn'); missions.horn(); }
-  function action() { const m = ui.modal; if (m) { if (m.hit) m.hit(); else if (['story', 'talk', 'result'].includes(m.kind)) ui.primary(); return; } if (missions.action()) return; if (!$('act').hidden && ui.onOffer) ui.onOffer(); else if (enterFn) enterFn(); }
+  function action() { const m = ui.modal; if (m) { if (m.hit) m.hit(); else if (['story', 'talk', 'result'].includes(m.kind)) ui.primary(); return; } if (sky.mode && sky.act()) return; if (missions.action()) return; if (!$('act').hidden && ui.onOffer) ui.onOffer(); else if (enterFn) enterFn(); }
   // F (or the context button): get in, get out, get on, get off, whatever applies here
   const nearBike = () => Math.hypot(foot.x - ride.x, foot.z - ride.z) <= 3.4;
-  const footKey = () => { if (ui.modal) return; if (roam.inside) return roam.leave(); if (drive.cur) return drive.leave(); if (foot.on && !foot.sit && missions.M && missions.M.def.walk) return X.say(null, 'Pas de véhicule pour cette mission : à pied, en métro ou en taxi.', 2600, { quiet: true }); if (foot.on && !foot.sit) { const t = drive.target(); if (t && ((t.e && t.e.job) || !nearBike())) return drive.take(t); } foot.toggle(); };      // a vehicle lent for the job comes before the bike
+  const footKey = () => { if (ui.modal) return; if (sky.mode) return sky.key(); if (roam.inside) return roam.leave(); if (drive.cur) return drive.leave(); if (foot.on && !foot.sit && missions.M && missions.M.def.walk) return X.say(null, 'Pas de véhicule pour cette mission : à pied, en métro ou en taxi.', 2600, { quiet: true }); if (foot.on && !foot.sit) { const t = drive.target(); if (t && ((t.e && t.e.job) || !nearBike())) return drive.take(t); } foot.toggle(); };      // a vehicle lent for the job comes before the bike
   let enterFn = null;
   X.limiter = on => { G.lim = on === undefined ? (G.lim ? 0 : 1) : on ? 1 : 0; X.save(); X.say(null, G.lim ? 'Limiteur radar activé : à 200 m d’un radar, la moto revient toute seule à 50 km/h.' : 'Limiteur radar coupé : les radars sont annoncés 200 m avant, à toi de freiner.', 3600, { quiet: true }); };
   $('bMenu').onclick = () => (roam.inside ? roam.leave() : screens.pause()); $('mm').addEventListener('pointerdown', e => { e.preventDefault(); if (!ui.modal) { audio.play('ui'); phone.open('map'); } }); $('hornB').addEventListener('pointerdown', e => { e.preventDefault(); horn(); }); $('punchB').addEventListener('pointerdown', e => { e.preventDefault(); foot.swing(); });
-  addEventListener('keydown', e => { if (e.repeat || /INPUT/.test(e.target.tagName)) return; const k = e.code; if (k === 'Escape') { if (ui.modal && ui.modal.x) ui.modal.x(); else if (roam.inside && !ui.modal) roam.leave(); else screens.pause(); } else if (k === 'Enter' || k === 'KeyE') action(); else if (k === 'KeyH' || k === 'KeyK') horn(); else if (k === 'KeyF') footKey(); else if (k === 'KeyT' || k === 'KeyG') foot.swing(); else if (k === 'KeyB') { if (!ui.modal) gear.next(); } else if (k === 'KeyL') { if (!ui.modal) X.limiter(); } else if (k === 'KeyJ') ui.journal(); else if (k === 'KeyY') coop.accept(); else if (k === 'KeyP') { if (!ui.modal && net && net.status !== 'off') social.screen(); else if (ui.modal && ui.modal.kind === 'net') ui.close(); } else if (k === 'KeyM' || k === 'Tab') { e.preventDefault(); if (!ui.modal) phone.open('map'); else if (ui.modal.kind === 'phone') ui.close(); } else if (k === 'Space' && ui.modal && ui.modal.hit) ui.modal.hit(); });
+  addEventListener('keydown', e => { if (e.repeat || /INPUT/.test(e.target.tagName)) return; const k = e.code; if (k === 'Escape') { if (ui.modal && ui.modal.x) ui.modal.x(); else if (roam.inside && !ui.modal) roam.leave(); else screens.pause(); } else if (k === 'Enter' || k === 'KeyE') action(); else if (k === 'KeyH' || k === 'KeyK') horn(); else if (k === 'KeyF') footKey(); else if (k === 'KeyT' || k === 'KeyG') foot.swing(); else if (k === 'KeyB') { if (!ui.modal) gear.next(); } else if (k === 'KeyL') { if (!ui.modal) X.limiter(); } else if (k === 'KeyN') { if (!ui.modal) radio.next(); } else if (k === 'KeyJ') ui.journal(); else if (k === 'KeyY') coop.accept(); else if (k === 'KeyP') { if (!ui.modal && net && net.status !== 'off') social.screen(); else if (ui.modal && ui.modal.kind === 'net') ui.close(); } else if (k === 'KeyM' || k === 'Tab') { e.preventDefault(); if (!ui.modal) phone.open('map'); else if (ui.modal.kind === 'phone') ui.close(); } else if (k === 'Space' && ui.modal && ui.modal.hit) ui.modal.hit(); });
 
   // ---------- the hours and the weather: they go by on their own in free roam; a mission that names an hour (def.tod) or a rain (def.wx) holds them while it lasts ----------
   const HOURS = [['day', 1100], ['gold', 320], ['dusk', 280], ['night', 640]]; let hourI = 0, hourT = HOURS[0][1] * 0.6, rain = 0, rainT = 420 + Math.random() * 360, held = null;          // seconds each hour lasts: a whole day in forty minutes; a shower every ten minutes or so, at most
@@ -144,14 +152,17 @@ export function makeGame(E) {
   const onIn = k => (k === 'moto' || k === 'velo' || k === 'scoot' ? 'sur ' : 'dans ') + WORDS[k][0];
   function hud(dt, view) {
     const M = missions.M, riding = view !== 'drone' && view !== 'intro', inside = !!roam.inside, set = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
-    set('stS', X.euro(G.money) + (ui.compact() && (G.hp < 99.5 || roam.stars()) ? '' : ' · ' + X.level()) + (G.hp < 99.5 ? ' · moto ' + Math.round(G.hp) + ' %' : '') + (roam.stars() ? ' · ' + '★'.repeat(roam.stars()) : '') + social.status);       // on a small screen the rank gives way to what matters right now
+    set('stS', X.euro(G.money) + (ui.compact() && (G.hp < 99.5 || roam.stars()) ? '' : ' · ' + X.level()) + (G.hp < 99.5 ? ' · moto ' + Math.round(G.hp) + ' %' : '') + (law.stars || roam.stars() ? ' · ' + '★'.repeat(law.stars || roam.stars()) : '') + social.status);       // on a small screen the rank gives way to what matters right now
     if (M) { const st = M.st, d = Math.hypot(me.x - M.T.x, me.z - M.T.z), pre = M.needVeh ? 'Remonte ' + onIn(st.veh) + X.keys.f + ' — ' : st.foot && !foot.on ? (d < 30 || M.def.walk ? 'Descends' + (drive.cur ? '' : ' de moto') + X.keys.f + ' — ' : '') : !st.foot && foot.on && !foot.inside ? 'Remonte sur ta moto' + X.keys.f + ' — ' : ''; ui.objective(pre + st.text, (st.hidden || ui.compact() ? '' : M.T.name + ' · ') + missions.bits().concat(coop.crew.size ? ['👥 à ' + (coop.crew.size + 1)] : []).join(' · '), riding && !inside); }
     else if (coop.host && coop.cur) { const o = coop.objective(); ui.objective(o[0], o[1], riding && !inside); }                    // in a friend's crew: his objective
+    else if (sky.mode && sky.objective()) { const o = sky.objective(); ui.objective(o[0], o[1], riding); }
+    else if (law.on) { const o = law.objective(); ui.objective(o[0], o[1], riding && !inside); }
+    else if (jobs.cur) { const o = jobs.objective(); ui.objective(o[0], o[1], riding && !inside); }
     else if (roam.patrol) ui.objective((drive.wanted > 0 || (rares.hot && rares.hot.id) ? 'Recherché par la police' : 'Police aux trousses') + ' · tiens ' + Math.ceil(roam.chaseLeft()) + ' s', 'Ne te laisse pas rattraper : au bout de vingt secondes, ils abandonnent', riding && !inside);
     else if (drive.wanted > 0) ui.objective('Recherché par la police · ' + X.fmt(drive.wanted), drive.cur ? 'Sème les patrouilles, ou abandonne ' + WORDS[drive.cur.kind][0] : 'Éloigne-toi du véhicule volé', riding && !inside);
     else { const o = missions.offers.slice().sort((a, b) => a.kind - b.kind || Math.hypot(a.p.x - me.x, a.p.z - me.z) - Math.hypot(b.p.x - me.x, b.p.z - me.z))[0]; ui.objective(o && !o.kind ? 'Prochaine mission : ' + o.def.title : 'Balade libre', o ? 'Halo ' + (o.kind ? 'le plus proche' : 'orange') + ' · ' + X.km(Math.hypot(o.p.x - me.x, o.p.z - me.z)) + (roam.patrol ? ' · police aux trousses !' : '') : '', riding && !inside); }
     // the action card: a mission to start, a photo to take, or something to do in the street
-    near = null; if (!M && !inside) for (const o of missions.offers) if (Math.hypot(o.p.x - me.x, o.p.z - me.z) < 9) near = o;
+    near = null; if (!M && !inside && !sky.mode && !jobs.cur && !law.on) for (const o of missions.offers) if (Math.hypot(o.p.x - me.x, o.p.z - me.z) < 9) near = o;
     let card = null; const shot = !!(M && M.st.photo && M.aim);
     if (shot) card = { id: 'photo', title: 'L’Arc est dans le cadre', body: '', go: 'Photographier' + X.keys.e, fn: () => missions.action() };
     else if (near && me.v < 5 && drive.cur) card = { id: 'nocar', title: near.def.title, body: '', go: 'Reviens avec ta moto', fn: () => ui.say(null, 'Les missions se font avec ta moto, pas avec un véhicule volé.', 3000) };
@@ -162,13 +173,14 @@ export function makeGame(E) {
     if (riding && !ui.modal) {
       if (!inside) { coop.chips(add); party.chips(add); }                    // a friend's mission to join, a friend who calls everybody
       if (inside) add('F', 'Sortir de la boutique', footKey);
-      else if (drive.cur) { const two = drive.cur.kind === 'moto' || drive.cur.kind === 'velo', w = WORDS[drive.cur.kind][0]; if (ride.v < 2) add('F', (two ? 'Descendre ' : 'Sortir ') + (w.startsWith('le ') ? 'du ' + w.slice(3) : 'de ' + w), footKey); tip('H', 'Klaxon'); tip('S', 'Frein, puis marche arrière'); if (!two) tip('Espace', 'Frein à main'); }
+      else if (sky.mode) sky.chips(add, tip);
+      else if (drive.cur) { const two = drive.cur.kind === 'moto' || drive.cur.kind === 'velo', w = WORDS[drive.cur.kind][0], sale = biz.drive(), work = jobs.offer(); if (sale) { add('Entrée', sale.label, sale.fn, true); enterFn = sale.fn; } if (work) { add(sale ? '' : 'Entrée', work.label, work.fn, work.go); if (!sale) enterFn = work.fn; } if (ride.v < 2) add('F', (two ? 'Descendre ' : 'Sortir ') + (w.startsWith('le ') ? 'du ' + w.slice(3) : 'de ' + w), footKey); tip('H', 'Klaxon'); tip('S', 'Frein, puis marche arrière'); if (!two) tip('Espace', 'Frein à main'); add('N', radio.label(), () => radio.next()); }
       else if (!foot.on) { if (!ride.down) { if (ride.v < 2) add('F', 'Descendre de moto', footKey); tip('Maj', 'Lever la roue'); tip('Espace', 'Frein arrière'); tip('M', 'Carte'); tip('V', 'Vue'); } }
       else if (!(foot.down > 0)) {
         const o = roam.offer(!!M && goalOf(M.st) === 'canvass'), t = !foot.sit && !nearBike() && drive.target();
         const lent = t && t.e && t.e.job, tj = !lent && nearBike() ? drive.target() : null, lent2 = tj && tj.e && tj.e.job ? tj : null;
         if (foot.sit) add('F', 'Se lever', footKey); else if (lent || lent2) add('F', 'Remonter ' + onIn((lent ? t : lent2).kind), footKey, true); else if (nearBike()) add('F', 'Monter sur ta moto', footKey, !o); else if (t) add('F', (t.e ? 'Reprendre ' + WORDS[t.kind][0] : 'Voler ' + WORDS[t.kind][1]), footKey);
-        const o2 = !card && !foot.sit ? rares.offer() || moves.offer() || street.offer() : null, chat = o && o.id === 'talk' && !(M && goalOf(M.st) === 'canvass');          // a rare machine to take, a metro entrance: before a chat with a passer-by (there is always one on a pavement)
+        const o2 = !card && !foot.sit ? rares.offer() || moves.offer() || sky.offer() || biz.offer() || street.offer() : null, chat = o && o.id === 'talk' && !(M && goalOf(M.st) === 'canvass');          // a rare machine to take, a metro entrance: before a chat with a passer-by (there is always one on a pavement)
         if (o && !card && !(chat && o2)) { add('Entrée', o.label, o.fn, true); enterFn = o.fn; }
         else if (o2) { add('Entrée', o2.label, o2.fn, true); enterFn = o2.fn; }          // a rare machine to take, a metro entrance
         gear.chips(add);
@@ -181,7 +193,7 @@ export function makeGame(E) {
     // buttons that change with the situation
     set('hornB', foot.on ? (foot.slow ? 'COURIR' : 'AU PAS') : 'KLAXON'); set('gas', foot.on ? 'AVANCER' : 'GAZ'); set('brk', foot.on ? 'RECULER' : 'FREIN');
     $('punchB').hidden = !foot.on || inside || !!foot.sit; $('forme').hidden = !foot.on || inside; if (foot.on) $('formeB').style.width = Math.round(G.forme) + '%';
-    if ((mmT -= dt) <= 0 && riding && !inside) { mmT = 0.1; const dots = []; roam.dots(dots); spots.dots(dots); moves.dots(dots); rares.dots(dots); street.dots(dots); if (phone.pin) dots.push({ x: phone.pin.x, z: phone.pin.z, col: '#ff5fa2', r: 5 }); for (const e of drive.left) dots.push({ x: e.x, z: e.z, col: '#ff8a2a', r: 3.5, near: true });
+    if ((mmT -= dt) <= 0 && riding && !inside) { mmT = 0.1; const dots = []; roam.dots(dots); biz.dots(dots); sky.dots(dots); jobs.dots(dots); law.dots(dots); spots.dots(dots); moves.dots(dots); rares.dots(dots); street.dots(dots); if (phone.pin) dots.push({ x: phone.pin.x, z: phone.pin.z, col: '#ff5fa2', r: 5 }); for (const e of drive.left) dots.push({ x: e.x, z: e.z, col: '#ff8a2a', r: 3.5, near: true });
       if (M) { if (missions.goal.visible) dots.push({ x: M.T.x, z: M.T.z, col: '#ffd24a', r: 6 }); for (const e of X.actors) dots.push({ x: e.x, z: e.z, col: '#ff5fa2', r: 4 }); if (M.tg) dots.push({ x: M.tg.x, z: M.tg.z, col: '#ff8a2a', r: 5 }); if (M.run) dots.push({ x: M.run.g.x, z: M.run.g.z, col: '#ff5fa2', r: 4 }); if (M.items) for (const it of M.items) if (it) dots.push({ x: it[0], z: it[1], col: '#fff', r: 3.5 }); }
       else for (const o of missions.offers) dots.push({ x: o.p.x, z: o.p.z, col: missions.KIND_COL[o.kind], r: 5 });
       coop.dots(dots); social.dots(dots); if (foot.on || drive.cur) dots.push({ x: X.bikeAt().x, z: X.bikeAt().z, col: '#8fd0ff', icon: 'moto', s: touch ? 1.7 : 1 }); nav.draw($('mm').getContext('2d'), $('mm').width, me, { route: gps, dots }); }
@@ -192,7 +204,7 @@ export function makeGame(E) {
     G, WHO, STORY, CHAPTERS, GRAND, foot, me, ui, bus, roam, missions, screens, X,
     get M() { return missions.M; }, get modal() { return ui.modal; }, get offers() { return missions.offers; }, get hasSave() { return store.has; },
     style, wear, spots, events, phone, get smoke() { return wear.smoke(); },
-    get shot() { const M = missions.M; return !!(M && M.st.photo && foot.on && M.view); }, get cam() { return roam.cam; }, drive,
+    get shot() { const M = missions.M; return !!(M && M.st.photo && foot.on && M.view); }, get cam() { return roam.cam || sky.cam; }, law, sky, jobs, biz, radio, drive,
     // a vehicle that is not the player's bike is being driven: { kind, two, len }; the bike then waits at bikePose
     get driving() { const e = drive.cur; return e ? { kind: e.kind, two: e.kind === 'moto' || e.kind === 'velo', len: e.len } : null; }, get bikePose() { return drive.pose; },
     // the rider thrown off the bike, while a fall lasts: { x, z }
@@ -202,11 +214,11 @@ export function makeGame(E) {
     // where the game will pick up, for the title screen: { name, street, mission, step, steps } (nothing while there is no save)
     get resume() { if (!store.has) return null; const cp = G.cp, def = cp && missions.defOf(cp.id), p = G.at; return { name: G.name, street: p && placed !== false ? world.street(p.x, p.z) || '' : '', mission: def && missions.savable(def) ? def.title : '', step: cp ? (cp.i | 0) + 1 : 0 }; },
     get spare() { const b = store.spare, d = b && b.data; if (!d || !Object.keys(d.done || {}).length || Object.keys(d.done).length <= Object.keys(G.done).length) return null; return { text: 'chapitre ' + ((d.chap | 0) + 1) + ', ' + Object.keys(d.done).length + ' mission' + (Object.keys(d.done).length > 1 ? 's' : '') }; }, recover: () => store.restore(),
-    reset() { store.backup(); store.reset({ name: G.name, nameAuto: G.nameAuto, snd: G.snd, amb: G.amb, mus: G.mus, char: G.char, tone: G.tone, look: G.look, steer: G.steer, room: G.room }); restored = true; resumeT = -1; fresh = true; style.reset(); gear.off(); rares.hot = null; street.reset(); phone.pin = null; held = null; hourI = 0; rain = 0; skyNow(false); missions.stop(); if (roam.inside) roam.leave(); drive.reset(); roam.calm(); foot.mount(); roam.heat = 0; ride.down = null; lock(); tune(); store.save(); missions.refresh(); },
+    reset() { store.backup(); store.reset({ name: G.name, nameAuto: G.nameAuto, snd: G.snd, amb: G.amb, mus: G.mus, char: G.char, tone: G.tone, look: G.look, steer: G.steer, room: G.room }); restored = true; resumeT = -1; fresh = true; style.reset(); gear.off(); rares.hot = null; street.reset(); phone.pin = null; held = null; hourI = 0; rain = 0; skyNow(false); missions.stop(); if (roam.inside) roam.leave(); law.clear(); sky.reset(); jobs.stop(''); radio.set(0, true); drive.reset(); roam.calm(); foot.mount(); roam.heat = 0; ride.down = null; lock(); tune(); store.save(); missions.refresh(); },
     begin() {
       const old = store.has && !fresh; fresh = false; audio.start(); missions.normalize(); if (old && !G.named && G.nameAuto === 0 && G.name && G.name !== 'Le Bleu') G.named = 1;      // a save from before the pseudo was asked: only those who never typed one are asked
       if (!restored) { restored = true; if (old) { afoot(); if (G.cp) resumeT = 0.4; } }                                 // the mission in hand comes back once the cards below are closed
-      const news = old && !G.guide12; G.guide12 = 1; try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not offered here */ }          /* (asks the browser not to evict the save) */
+      const news = old && !G.guide14; G.guide14 = 1; try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not offered here */ }          /* (asks the browser not to evict the save) */
       if (!store.save()) ui.say(null, 'Attention : ce navigateur refuse d’enregistrer la partie (navigation privée, ou stockage plein). Elle sera perdue à la fermeture de la page.', 9000); if (G.seen < G.chap) screens.story(G.chap); else if (news) screens.guide(true);        // a save from an earlier version is told once what is new
     },
     tick(dt, view) {
@@ -216,19 +228,20 @@ export function makeGame(E) {
       if (foot.on && playing && (!ui.modal || foot.inside)) foot.step(dt);
       const last = trail[trail.length - 1]; if (!last || Math.hypot(last[0] - me.x, last[1] - me.z) > 3) { trail.push([me.x, me.z]); if (trail.length > 600) { trail.shift(); if (M0 && M0.k) M0.k = Math.max(0, M0.k - 1); if (roam.patrol) roam.patrol.k = Math.max(0, roam.patrol.k - 1); } }
       rideEvents(); ride.wet = E.sky.wet; const riding = playing && !foot.on && !ui.modal && !ride.down;
-      style.tick(dt, riding, E.sky); wear.tick(dt); spots.tick(dt, riding); phone.tick(dt); if (playing && !ui.modal) skyTick(dt); events.tick(dt, playing && !ui.modal && !missions.M && !roam.inside && !foot.on);
+      style.tick(dt, riding, E.sky); wear.tick(dt); spots.tick(dt, riding); phone.tick(dt); if (playing && !ui.modal) skyTick(dt); events.tick(dt, playing && !ui.modal && !missions.M && !roam.inside && !foot.on && !jobs.cur && !law.on);
       if (phone.pin && Math.hypot(phone.pin.x - me.x, phone.pin.z - me.z) < 16) { phone.pin = null; ui.say(null, 'Tu es arrivé à ton repère.', 2400, { quiet: true }); audio.play('pick'); }
       if (missions.M && !ui.modal && playing) missions.tick(dt, bang);
+      law.tick(dt, playing && !ui.modal); sky.tick(dt, playing && !ui.modal); jobs.tick(dt, playing && !ui.modal); biz.tick(dt, playing && !ui.modal); radio.tick(dt, playing);
       roam.tick(dt, !!missions.M, playing && !ui.modal); drive.tick(dt, playing && !ui.modal); gear.tick(dt, playing && !ui.modal); rares.tick(dt); street.tick(dt, playing && !ui.modal, playing && !ui.modal && !missions.M && !roam.inside);
       { const M = missions.M; if (M && M.def.walk && !foot.on && !drive.cur && !ui.modal && !M.st.scene) { ride.v = 0; foot.toggle(); if (foot.on) X.say(null, 'Ta moto reste ici : la suite se fait à pied, en métro ou en taxi.', 4200, { quiet: true }); } }          // a job done without the bike: the rider gets off as soon as it starts
-      if ((gpsT -= dt) <= 0) { gpsT = 1.5; const M = missions.M, t = M ? missions.gpsTarget() : coop.target() || phone.pin || (missions.offers.slice().sort((a, b) => a.kind - b.kind || Math.hypot(a.p.x - me.x, a.p.z - me.z) - Math.hypot(b.p.x - me.x, b.p.z - me.z))[0] || {}).p; gps = t ? nav.route(me.x, me.z, t.x, t.z).pts : null; }
+      if ((gpsT -= dt) <= 0) { gpsT = 1.5; const M = missions.M, t = M ? missions.gpsTarget() : coop.target() || (sky.mode ? null : jobs.target()) || phone.pin || (missions.offers.slice().sort((a, b) => a.kind - b.kind || Math.hypot(a.p.x - me.x, a.p.z - me.z) - Math.hypot(b.p.x - me.x, b.p.z - me.z))[0] || {}).p; gps = t ? nav.route(me.x, me.z, t.x, t.z).pts : null; }
       social.tick(dt, playing); party.tick(dt); coop.tick(dt, playing); talkie.tick(dt, playing && !ui.modal);
       // who and what is drawn on top of the ordinary traffic
-      const ex = traffic.extras; ex.length = 0; for (const e of X.actors) ex.push(e); for (const e of roam.actors) ex.push(e); for (const e of drive.actors) ex.push(e); social.actors(ex);
+      const ex = traffic.extras; ex.length = 0; for (const e of X.actors) ex.push(e); for (const e of roam.actors) ex.push(e); for (const e of law.actors) ex.push(e); for (const e of drive.actors) ex.push(e); social.actors(ex);
       const gs = traffic.guests; gs.length = 0; const M = missions.M;
       if (foot.on && !(M && M.st.photo && M.view)) gs.push(foot);
-      if (ride.down && !drive.cur) { const b = ride.down.body; Object.assign(faller, { x: b.x, z: b.z, a: b.a, lie: b.lie, y: world.kerb(b.x, b.z), top: foot.top }); gs.push(faller); }
-      for (const n of X.npcs) gs.push(n); for (const n of missions.people()) gs.push(n); roam.people(gs); street.people(gs); social.people(gs); if (gs.length > 26) gs.length = 26;
+      if (ride.down && !drive.cur) { const b = ride.down.body; Object.assign(faller, { me: true, skin: foot.skin, leg: foot.leg, x: b.x, z: b.z, a: b.a, lie: b.lie, y: world.kerb(b.x, b.z), top: foot.top }); gs.push(faller); }
+      for (const n of X.npcs) gs.push(n); for (const n of missions.people()) gs.push(n); roam.people(gs); law.people(gs); street.people(gs); social.people(gs); if (gs.length > 30) gs.length = 30;
       mk.tick(dt, clock);
       if (missions.goal.visible) { const dd = M && M.st.foot ? Math.hypot(me.x - M.T.x, me.z - M.T.z) : 99; missions.goal.children[0].visible = dd > 5; missions.goal.userData.noLabel = dd <= 7; }
       hud(dt, view);
