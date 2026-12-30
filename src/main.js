@@ -16,6 +16,7 @@ import { makeTown, makeWorkers, distanceCull } from './engine/town.js';
 import { buildArc, arcSolids } from './engine/arc.js';
 import { makeWorld, makeRide, bindInput } from './engine/ride.js';
 import { buildBike } from './engine/bike.js';
+import { makeCrash } from './engine/crash.js';
 import { makeTraffic } from './engine/traffic.js';
 import { makeNav } from './engine/nav.js';
 import { makeGame } from './game/game.js';
@@ -67,7 +68,7 @@ async function boot() {
   { const st = T.texStone(), arc = new THREE.MeshStandardNodeMaterial({ map: st.map, normalMap: st.normalMap, roughnessMap: st.roughnessMap, metalness: 0, roughness: 1, vertexColors: true, normalScale: new THREE.Vector2(0.5, 0.5) }); arc.emissiveNode = texture(st.map, uv()).rgb.mul(vec3(1, 0.78, 0.5)).mul(uNight.mul(0.2)); const g = buildArc(arc); g.traverse(o => { if (o.isMesh) { o.layers.enable(1); o.userData.still = true; } o.matrixAutoUpdate = false; }); g.updateMatrixWorld(true); scene.add(g); }       // the Arc is floodlit at night
   say('Plantation des platanes…'); progress(0.68); await tick(); let leaves = null, barkN = null; try { leaves = await pics.leaves; leaves.colorSpace = THREE.SRGBColorSpace; leaves.anisotropy = 4; } catch (e) { leaves = T.texLeaves().map; } try { barkN = await pics.bark_n; barkN.wrapS = barkN.wrapT = THREE.RepeatWrapping; } catch (e) { /* smooth bark */ }
   M.leaves = leafMaterial(leaves, L); M.bark = barkMaterial(T.texBark().map, barkN); const trees = buildTrees(D, M, touch); scene.add(trees.group); lap('trees');
-  const X0 = await need('extras'), gl = await propsP.catch(e => { console.warn('street props not loaded', e); return null; }); for (const b of X0.blocks) world.block(b); for (const o of X0.marks) { const q = meshOf(o, M.marks, false); if (q) { q.renderOrder = 1; scene.add(q); floor.push(q); q.userData.near = 230; } }
+  const X0 = await need('extras'), gl = await propsP.catch(e => { console.warn('street props not loaded', e); return null; }); { const all = []; for (const k in X0.lists) for (const q of X0.lists[k]) all.push([q[0], q[1], k]); for (const b of X0.blocks) { const s = world.block(b), x = (b[0][0] + b[2][0]) / 2, z = (b[0][1] + b[2][1]) / 2, q = all.find(q => Math.abs(q[0] - x) < 0.4 && Math.abs(q[1] - z) < 0.4); if (q && /shelter|velos|kiosk/.test(q[2])) s.prop = { k: q[2], x: q[0], z: q[1] }; } } for (const o of X0.marks) { const q = meshOf(o, M.marks, false); if (q) { q.renderOrder = 1; scene.add(q); floor.push(q); q.userData.near = 230; } }
   furniture = buildFurniture(scene, D, G.segs, gl, leaves, X0.lists, glow, { touch, lite }); const extras = X0; lap('furniture');
   const fx = makeFx(scene, camera, { touch }), skyline = buildSkyline(scene, D), beam = new THREE.SpotLight(0xfff0d8, 0, 70, 0.52, 0.7, 1.6); beam.castShadow = false; scene.add(beam, beam.target); const lodAt = { x: 1e9, z: 1e9 }; let lodT = 0;
   glowing.push((k, night, wet, o) => { fx.night(Math.max(0, night - 0.25) / 0.75); fx.rain(wet); skyline.setTone(o.fog, night, sun); }); applySky(L.now, false); lap('fx, skyline');
@@ -77,13 +78,13 @@ async function boot() {
   const ce = D.r.filter(r => /Champs/.test(r.n)); let start = { x: 190, z: 95, a: 0 }; const trunks = pointIndex(D.t.filter((_, i) => i % 3 < 2).concat(D.l), 2);
   if (ce.length) { let best = null; for (const r of ce) for (let i = 0; i < r.p.length; i += 2) { const d = Math.abs(Math.hypot(r.p[i], r.p[i + 1]) - 235); if (!best || d < best.d) best = { d, x: r.p[i], z: r.p[i + 1] }; } const l = Math.hypot(best.x, best.z), ux = -best.x / l, uz = -best.z / l; start = { x: best.x - uz * 4.6, z: best.z + ux * 4.6, a: Math.atan2(ux, uz) }; }
   lap('start');
-  const ride = makeRide(world, start), bike = buildBike(); scene.add(bike.group);
+  let crash = null; const ride = makeRide(world, start), bike = buildBike(); scene.add(bike.group);
   say('Mise en route de la circulation…'); progress(0.78); await tick();
-  const crowd = { c: null }, cars = await need('cars'), traffic = makeTraffic(D, world, scene, G.segs, { touch, lite, camera, crowd, glow, shine, skins: arr(cars.cars), peds: touch ? 30 : 56 }), focus = { x: 0, z: 0, fx: 0, fz: 0 }; world.dyn = traffic.probe; lap('traffic');
+  const crowd = { c: null }, cars = await need('cars'), traffic = makeTraffic(D, world, scene, G.segs, { touch, lite, camera, crowd, glow, shine, skins: arr(cars.cars), peds: touch ? 30 : 56 }), focus = { x: 0, z: 0, fx: 0, fz: 0 }; crash = world.crash = makeCrash({ world, traffic, furniture, trees: D.t, touch }); world.dyn = crash.probe; lap('traffic');
   loadPeople(scene, H, { size: PS, pics: faces, near: touch ? 9 : 20, layer: 2, bright: !touch }).then(c => { crowd.c = c; lap('people'); }, e => console.warn('people not loaded', e));
   const nav = makeNav(D, world, G.rOut); lap('nav'); const audio = makeAudio(), canNet = Q.has('peer') || Q.has('salon') || (self === top && !/claude|anthropic/.test(location.hostname)), net = canNet ? makeNet(Q.get('peer') === 'local' ? { relays: ['ws://127.0.0.1:9001', 'ws://127.0.0.1:9002'] } : {}) : null;
   let shake = 0;
-  const E = { D, world, ride, traffic, nav, scene, camera, bike, $, audio, net, touch, fx, roof: L.roof,
+  crash.ride = ride; const E = { D, world, ride, crash, traffic, nav, scene, camera, bike, $, audio, net, touch, fx, roof: L.roof,
     // sky.set('night', true, 0.8): the hour (glides there when the second argument is true) and the rain (0..1)
     sky: { set: setDay, get hour() { return L.day; }, get rain() { return L.now.rain; }, get wet() { return L.now.wet; }, get night() { return L.now.night; }, hours: Object.keys(DAYS) }, kick: n => { shake = Math.min(1.6, shake + n); }, oldMic: Q.has('oldmic'), salon: (Q.get('salon') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) }, game = makeGame(E), F = game.foot; lap('game');
   audio.listen(game.bus);
@@ -133,15 +134,15 @@ async function boot() {
   addEventListener('resize', resize); resize();
   const aim = L.aim; let blur = 0;
 
-  let limShown = '';
+  let limShown = '', camWas = false;
   function frame(now) {
-    const raw = (now - t0) / 1000 || 0.016, dt = Math.max(0, Math.min(0.05, raw)); t0 = now; if (raw < 0.5) pace(raw); const moving = view === 'ride' || view === 'chase', me = game.me;
+    const raw = (now - t0) / 1000 || 0.016, dt = Math.max(0, Math.min(0.05, raw)) * game.slow(Math.min(0.05, raw)); t0 = now; if (raw < 0.5) pace(raw); const moving = view === 'ride' || view === 'chase', me = game.me;
     if (moving) ride.step(dt);
     const drv = game.driving; bike.update(game.bikePose || ride, moving && !drv ? dt : 0); bike.group.updateMatrixWorld(true);
     { const hide = F.on; if ($('speed').hidden !== hide) $('speed').hidden = hide; }
     { const z = game.shot && moving ? 1.9 : 1; if (camera.zoom !== z) { camera.zoom = z; camera.updateProjectionMatrix(); } }
     const cam = game.cam, body = game.fallen, riding = moving && !F.on, sp = riding ? Math.min(1, ride.v / 46) : 0, wob = shake + sp * sp * 0.7, jx = Math.sin(now * 0.047) * wob * 0.02, jy = Math.sin(now * 0.061 + 1) * wob * 0.016; shake = Math.max(0, shake - dt * 2.6);
-    { const want = fovBase + (riding && !cam ? sp * 11 + (ride.boost > 0 ? 2.5 : 0) + (ride.air ? 3 : 0) : 0); fov += (want - fov) * Math.min(1, dt * 3.2); if (Math.abs(camera.fov - fov) > 0.04) { camera.fov = fov; camera.updateProjectionMatrix(); } blur += ((riding && view !== 'drone' ? Math.max(0, sp - 0.45) * 1.8 : 0) - blur) * Math.min(1, dt * 4); if (blur < 0.002) blur = 0; }
+    { const want = cam && cam.fov ? cam.fov * (camera.aspect < 0.8 ? 1.5 : 1) : fovBase + (riding && !cam ? sp * 11 + (ride.boost > 0 ? 2.5 : 0) + (ride.air ? 3 : 0) : 0); if (cam && cam.cut || (camWas && !cam)) fov = want; camWas = !!cam; fov += (want - fov) * Math.min(1, dt * 3.2); if (Math.abs(camera.fov - fov) > 0.04) { camera.fov = fov; camera.updateProjectionMatrix(); } blur += ((riding && view !== 'drone' ? Math.max(0, sp - 0.45) * 1.8 : 0) - blur) * Math.min(1, dt * 4); if (blur < 0.002) blur = 0; }
     if (show.on && !(game.modal && (game.modal.kind === 'studio' || game.modal.kind === 'dealer'))) { E.show(false); if (game.custom) game.custom.apply(); }      // the card was closed some other way: the camera and the player's own bike come back
     if (show.on) { show.a += dt * 0.28; const b = bike.group.position, asp = innerWidth / innerHeight, tall = asp < 1, tn = Math.tan(21 * Math.PI / 180), d = Math.max(3.5, 1.38 / (tn * asp)); camera.position.set(b.x + Math.sin(show.a) * d, b.y + 1.3 + (tall ? d * 0.06 : 0), b.z + Math.cos(show.a) * d); { const k = tall ? 0 : 0.42 * d * tn * asp; camera.lookAt(b.x + Math.cos(show.a) * k, b.y + (tall ? 0.8 - d * tn * 0.46 : 0.55), b.z - Math.sin(show.a) * k); }      /* the bike sits in the part of the screen the card leaves free */ aim(b.x, b.z); if (Math.abs(camera.fov - 42) > 0.04) { camera.fov = 42; camera.updateProjectionMatrix(); } }      // the studio: round the bike, which sits above the card
     else     if (cam) { camera.position.set(cam.pos[0], cam.pos[1], cam.pos[2]); camera.lookAt(cam.look[0], cam.look[1], cam.look[2]); aim(cam.look[0], cam.look[2]); }      // inside a shop
@@ -187,6 +188,7 @@ async function boot() {
       smokeA += dt * (S.burn > 0.15 ? 46 : S.slide > 0.3 ? S.slide * 32 : hard * 10) * (velo ? 0 : 1); while (smokeA >= 1) { smokeA--; fx.emit(wet > 0.4 ? 'spray' : 'smoke', bx + (Math.random() - 0.5) * 0.4, gy + 0.12, bz + (Math.random() - 0.5) * 0.4, -sx * 1.6 + (Math.random() - 0.5), 0.5, -sz * 1.6 + (Math.random() - 0.5)); }
       if (two) fx.skid('r', bx, gy, bz, 0.15, mark); else { const cx = Math.cos(S.a) * 0.72, cz = -Math.sin(S.a) * 0.72; fx.skid('rl', bx - cx, gy, bz - cz, 0.2, mark); fx.skid('rr', bx + cx, gy, bz + cz, 0.2, mark); }
       if (wet > 0.3 && S.v > 7 && !S.air) { sprayA += dt * S.v * 0.8 * wet; while (sprayA >= 1) { sprayA--; fx.emit('spray', bx + (Math.random() - 0.5) * (two ? 0.2 : 1.4), gy + 0.1, bz, -sx * S.v * 0.12 + (Math.random() - 0.5), 1.4 + Math.random(), -sz * S.v * 0.12 + (Math.random() - 0.5)); } }
+      if (S.nosOn) for (const q of [-0.45, 0.45]) fx.emit('fire', S.x - sx * drv.len * 0.52 + Math.cos(S.a) * q, gy + 0.32, S.z - sz * drv.len * 0.52 - Math.sin(S.a) * q, -sx * 5, 0.2, -sz * 5, 0.34);
       if (S.scrape > 2.5 || (S.down && S.scrape > 1.5)) { sparkA += dt * Math.min(40, S.scrape * 4); while (sparkA >= 1) { sparkA--; fx.emit('spark', S.x + (Math.random() - 0.5) * 0.6, gy + 0.15 + Math.random() * 0.3, S.z + (Math.random() - 0.5) * 0.6, -sx * S.scrape * 0.3 + (Math.random() - 0.5) * 4, 1 + Math.random() * 3, -sz * S.scrape * 0.3 + (Math.random() - 0.5) * 4); } }
       if (!velo && !S.down) { puffA += dt * (1.5 + S.in.thr * 9 + (game.smoke || 0) * 14); while (puffA >= 1) { puffA--; const dmg = (game.smoke || 0) > Math.random(); fx.emit(dmg ? 'dark' : 'puff', bx - Math.cos(S.a) * 0.2 + sx * (dmg ? 0.8 : -0.25), gy + (dmg ? 0.7 : 0.42), bz + Math.sin(S.a) * 0.2 + sz * (dmg ? 0.8 : -0.25), -sx * (1 + S.in.thr * 2), 0.3, -sz * (1 + S.in.thr * 2)); } }
     }
@@ -202,13 +204,13 @@ async function boot() {
       const n = world.street(me.x, me.z) || (world.kerb(me.x, me.z) ? 'Sur le trottoir' : ''); if (n && n !== shown) { shown = n; $('stN').textContent = n; }
     }
     if (moving) { focus.x = me.x; focus.z = me.z; focus.fx = Math.sin(me.a); focus.fz = Math.cos(me.a); } else { focus.x = view === 'intro' ? 0 : me.x * 0.6; focus.z = view === 'intro' ? 0 : me.z * 0.6; focus.fx = focus.fz = 0; }
-    ride.parked = F.on; traffic.update(dt, focus, view === 'intro' ? null : ride, F.on && !F.inside ? F : null); game.tick(dt, view);
+    ride.parked = F.on; traffic.update(dt, focus, view === 'intro' ? null : ride, F.on && !F.inside ? F : null); crash.wet = sk.wet; crash.step(dt, focus); if (crash.dirty) { crash.dirty = false; L.stale = true; } game.tick(dt, view);
     // sound: how busy the street is around the listener, a few times per second
     if ((sndT -= dt) <= 0) { sndT = 0.15; let t = 0, c = 0; for (const v of traffic.veh) if (v.on) { const d = Math.hypot(v.x - me.x, v.z - me.z); if (d < 80) t += Math.min(1, 0.25 + v.v / 12) / (1 + (d / 13) ** 2); } for (const p of traffic.peds) if (p.on && Math.hypot(p.x - me.x, p.z - me.z) < 22) c++; snd.traffic = Math.min(1, t * 0.55); snd.crowd = Math.min(1, c / 7 + (F.sit ? 0.5 : 0)); const pa = game.roam.patrol, M = game.M; snd.siren = game.law.on ? game.law.actors.reduce((m, e) => Math.min(m, Math.hypot(e.x - me.x, e.z - me.z)), 150) : pa ? Math.hypot(pa.e.x - me.x, pa.e.z - me.z) : M && M.st.chase && M.npc ? Math.hypot(M.npc.x - me.x, M.npc.z - me.z) : -1; }
     audio.frame({ dt, kind: drv ? drv.kind : 'bike', rpm: ride.eng === undefined ? ride.rpm : ride.eng, flare: ride.flare || 0, gear: ride.gear, rain: sk.wet, burn: ride.burn > 0.1 ? 1 : 0, v: ride.v, thr: ride.lock || ride.down ? 0 : ride.in.thr, riding: !F.on && view !== 'intro' && !ride.down, far: view === 'intro' ? 400 : drv ? 0 : Math.hypot(F.x - ride.x, F.z - ride.z), squeal: ride.squeal, scrape: ride.scrape, x: me.x, z: me.z, traffic: view === 'intro' ? 0.3 : snd.traffic, crowd: snd.crowd, inside: !!game.roam.inside, siren: snd.siren });
     post.update(sk, blur); post.render();
   }
-  window.__cp2 = { extras, M, game, nav, traffic, crowd, audio, net, town, stream: town, trees, furniture, setDay, fx, hours: E.sky, skyline, beam, L, post, get level() { return post.at; }, setLevel, get day() { return L.day; }, get dpr() { return dpr; }, bike, T: { Raycaster: THREE.Raycaster, Frustum: THREE.Frustum, Matrix4: THREE.Matrix4, RenderTarget: THREE.RenderTarget, UnsignedByteType: THREE.UnsignedByteType }, ride, world, renderer, scene, camera, frame, gpu, setView, D, light, sky, glow: post.glow, pipe: post.pipe, get view() { return view; }, set orbit(v) { orbit = v; } };
+  window.__cp2 = { crash, extras, M, game, nav, traffic, crowd, audio, net, town, stream: town, trees, furniture, setDay, fx, hours: E.sky, skyline, beam, L, post, get level() { return post.at; }, setLevel, get day() { return L.day; }, get dpr() { return dpr; }, bike, T: { Raycaster: THREE.Raycaster, Frustum: THREE.Frustum, Matrix4: THREE.Matrix4, RenderTarget: THREE.RenderTarget, UnsignedByteType: THREE.UnsignedByteType }, ride, world, renderer, scene, camera, frame, gpu, setView, D, light, sky, glow: post.glow, pipe: post.pipe, get view() { return view; }, set orbit(v) { orbit = v; } };
   { const s0 = L.now; applySky(hourOf('night', 1), false); frame(performance.now()); applySky(s0, false); fx.rain(0); lap('night and rain warmed'); }          // what the first dusk and the first shower need (lamps, stars, rain) is compiled now, not in the middle of a ride
   title(); frame(performance.now()); lap('first frame'); progress(1); $('load').classList.add('out'); setTimeout(() => { $('load').hidden = true; }, 720); $('intro').hidden = false; if (net && E.salon) { net.join(E.salon); game.G.room = net.code; }
   if (Q.has('ride')) $('go').click();

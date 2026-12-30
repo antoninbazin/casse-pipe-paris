@@ -2,7 +2,7 @@
    material, whatever it is made of. The pictures sit in texture arrays; every vertex says which one it reads (and how rough, how metallic
    it is, whether it shines at night). That is what keeps the number of draw calls low: the cost of a frame in a browser is mostly there. */
 import * as THREE from 'three/webgpu';
-import { abs, attribute, cameraViewMatrix, cos, float, floor, fract, mix, mod, normalMap, normalize, positionLocal, positionWorld, round, select, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4, dot, max, vertexStage } from 'three/tsl';
+import { Fn, If, abs, attribute, cameraViewMatrix, cos, float, floor, fract, mix, mod, mx_noise_float, normalMap, normalize, positionLocal, positionWorld, round, select, sign, sin, smoothstep, step, texture, time, uniform, uniformArray, uv, varying, vec2, vec3, vec4, dot, max, vertexStage } from 'three/tsl';
 import { GLAY, LAY, ROCK, SIZE, TOWN } from './layers.js';
 
 // free: once on the graphics card, the copy in memory is let go (they weigh tens of megabytes)
@@ -47,25 +47,36 @@ export function groundMaterial(T, wear, uWet) {
 }
 
 // ---------- things put down by the hundred: vehicles, street furniture ----------
+/* (a machine that moves also takes iD: its dents, see below) */
 /* Geometry attributes: position, normal, uv, aC (colour, square-rooted; w unused), aM (roughness, metal, picture or 255, tint + 8 x lamp), aW (centre and
    radius of the wheel a vertex belongs to). Instance: iA (x, y, z, heading), iB (roll, steering, metres rolled, brake), i0 to i3 (colours).
    A tint t reads the colour i(t-1). A lamp k shines with glow[k]. */
 export function fleetMaterial(T, o = {}) {
   const m = new (o.phys ? THREE.MeshPhysicalNodeMaterial : THREE.MeshStandardNodeMaterial)({ roughness: 1, metalness: 1, side: o.double || o.cut || o.clear ? THREE.DoubleSide : THREE.FrontSide }), iA = attribute('iA', 'vec4'), iB = attribute('iB', 'vec4'), M = attribute('aM', 'vec4'), code = byte(M.w), tint = mod(code, 8), lamp = varying(floor(code.div(8))), layer = varying(byte(M.z)), pos = attribute('position', 'vec3'), nor = attribute('normal', 'vec3'), sq = v => v.mul(v), rm = varying(M.xy);
-  const turnX = (v, a) => vec3(v.x, v.y.mul(cos(a)).sub(v.z.mul(sin(a))), v.y.mul(sin(a)).add(v.z.mul(cos(a)))), turnY = (v, a) => vec3(v.x.mul(cos(a)).add(v.z.mul(sin(a))), v.y, v.z.mul(cos(a)).sub(v.x.mul(sin(a)))), turnZ = (v, a) => vec3(v.x.mul(cos(a)).sub(v.y.mul(sin(a))), v.x.mul(sin(a)).add(v.y.mul(cos(a))), v.z); let place;
+  const turnX = (v, a) => vec3(v.x, v.y.mul(cos(a)).sub(v.z.mul(sin(a))), v.y.mul(sin(a)).add(v.z.mul(cos(a)))), turnY = (v, a) => vec3(v.x.mul(cos(a)).add(v.z.mul(sin(a))), v.y, v.z.mul(cos(a)).sub(v.x.mul(sin(a)))), turnZ = (v, a) => vec3(v.x.mul(cos(a)).sub(v.y.mul(sin(a))), v.x.mul(sin(a)).add(v.y.mul(cos(a))), v.z); let place, D = null, hurt = null;
   if (o.solid) place = (v, dir) => { const q = turnY(turnZ(v.mul(iB.yzw), iB.x), iA.w); return dir ? q : q.add(iA.xyz); };
-  else if (o.still) place = (v, dir) => { const q = turnY(v, iA.w); return dir ? q : q.mul(iB.x).add(iA.xyz); };
+  else if (o.still) place = (v, dir) => { const q0 = turnY(v, iA.w), q = turnY(turnX(turnY(q0, iB.z.negate()), iB.y), iB.z); return dir ? q : q.mul(iB.x).add(iA.xyz); };          /* iB: size, how far it leans, towards which heading */
   else {                                                                  // the wheels turn (metres rolled over the radius) and the front ones steer
-    const W = attribute('aW', 'vec3'), R = W.y, isW = step(0.01, R), spin = iB.z.div(R.max(0.01)).mul(isW), st = iB.y.mul(isW).mul(step(0, W.z));
-    place = (v, dir) => { let q = dir ? v : v.sub(W.mul(isW)); q = turnY(turnX(q, spin), st); if (!dir) q = q.add(W.mul(isW)); q = turnY(turnZ(q, iB.x), iA.w); return dir ? q : q.add(iA.xyz); };
+    /* dents: iD = how far the front and the rear are pushed in (metres), the two flanks packed in one number (floor / 64: +x, fraction: -x), half length.
+       The sheet metal crumples around a few bumps that never move, so the same car keeps the same scars. */
+    D = attribute('iD', 'vec4'); const L2 = abs(D.w), nz2 = v => sin(v.x.mul(7.1).add(v.y.mul(3.3)).add(L2.mul(9))).mul(0.5).add(0.5), nz3 = v => sin(v.y.mul(8.7).sub(v.x.mul(4.3)).add(v.z.mul(5.1)).add(1.7)).mul(0.5).add(0.5), b1 = nz2(pos), b2 = nz3(pos), front = smoothstep(L2.sub(1.3), L2, pos.z), back = smoothstep(L2.sub(1.2), L2, pos.z.negate()), flank = select(pos.x.greaterThan(0), floor(D.z).div(64), fract(D.z)).mul(smoothstep(0.3, 0.85, abs(pos.x))).mul(cos(pos.z.div(L2.max(0.5)).mul(1.35).clamp(-1.57, 1.57)));
+    const W = attribute('aW', 'vec3'), R = W.y, isW = step(0.01, R), body = float(1).sub(isW), cf = front.mul(D.x).mul(body), cb = back.mul(D.y).mul(body), cs = flank.mul(body); hurt = varying(cf.mul(1.5).add(cb.mul(1.5)).add(cs.mul(1.7)).clamp(0, 1));
+    const bend = v => vec3(v.x.sub(sign(v.x).mul(cs).mul(b1.mul(0.4).add(0.35))), v.y.add(cf.add(cb).mul(sin(pos.x.mul(2.6).add(1.57))).mul(smoothstep(0.55, 0.95, v.y)).mul(b2.mul(0.5).add(0.1))).sub(cf.add(cb).mul(0.12).mul(smoothstep(0.9, 0.4, v.y))), v.z.sub(cf.mul(b1.mul(0.55).add(0.45))).add(cb.mul(b2.mul(0.55).add(0.45)))), rough3 = vec3(b1.sub(0.5), b2.sub(0.5), b1.sub(b2)).mul(cf.add(cb).add(cs)).mul(2.6);
+    const spin = iB.z.div(R.max(0.01)).mul(isW), st = iB.y.mul(isW).mul(step(0, W.z));
+    place = (v, dir) => { let q = dir ? v.add(rough3) : bend(v).sub(W.mul(isW)); q = turnY(turnX(q, spin), st); if (!dir) q = q.add(W.mul(isW)); q = turnY(turnZ(q, iB.x), iA.w); return dir ? q : q.add(iA.xyz); };
   }
   m.positionNode = place(pos, false); const nw = varying(place(nor, true)); m.normalNode = normalize(cameraViewMatrix.mul(vec4(nw, 0)).xyz);
-  if (o.solid) { m.colorNode = vec4(sq(attribute('aC', 'vec4').rgb), 1); m.roughnessNode = rm.x; m.metalnessNode = rm.y; return m; }
+  if (o.solid) { m.colorNode = vec4(sq(attribute('aC', 'vec4').rgb).mul(o.hue ? sq(attribute('i0', 'vec4').rgb) : 1), 1); m.roughnessNode = rm.x; m.metalnessNode = rm.y; return m; }
   if (o.clear) { m.colorNode = vec4(sq(attribute('aC', 'vec4').rgb), 1); m.roughness = 0.05; m.metalness = 0.1; m.transparent = true; m.opacity = 0.22; m.depthWrite = false; return m; }
   const c0 = o.still ? null : attribute('i0', 'vec4').rgb, col = n => attribute(n, 'vec4').rgb, own = o.still ? vec3(1) : select(tint.lessThan(0.5), vec3(1), select(tint.lessThan(1.5), sq(c0), select(tint.lessThan(2.5), sq(col('i1')), select(tint.lessThan(3.5), sq(col('i2')), sq(col('i3'))))));
   const base = varying(sq(attribute('aC', 'vec4').rgb).mul(own)), paint = o.still ? vec3(1) : varying(sq(c0)), P = uv(), k = round(layer).min(T.n - 1), A = texture(T.a, P).depth(k), B = texture(T.b, P).depth(k), pic = step(layer, 250);
   m.colorNode = vec4(mix(base, A.rgb.mul(o.still ? base : mix(vec3(1), paint, A.a.mul(2.2).min(1))  /* (the mask is coarser than the picture: without this, a pale fringe round every window of a dark car) */), pic), o.cut ? mix(float(1), A.a, pic) : 1); if (o.cut) m.alphaTest = 0.4; m.roughnessNode = mix(rm.x, B.r, pic); m.metalnessNode = mix(rm.y, B.g, pic);
   const own2 = T.glow.element(round(lamp).toInt()).mul(step(0.5, lamp)).mul(mix(vec3(1), A.rgb, pic)); if (o.still) m.emissiveNode = own2; else { const red = step(A.g.mul(2.2), A.r), brake = varying(iB.w); m.emissiveNode = A.rgb.mul(B.b).mul(pic).mul(T.shine.mul(red.mul(brake).mul(2.2).add(1))).add(own2.mul(step(abs(lamp.sub(2)), 0.5).mul(brake).mul(1.8).add(1))); }
+  if (hurt) {          // scraped paint, cracked glass, dead lamps
+    const lp = varying(pos), burnt = varying(step(D.w, 0)), nz = Fn(([p, h]) => { const q = vec2(0).toVar(); If(h.greaterThan(0.02), () => { q.assign(vec2(mx_noise_float(p.mul(4.6)).add(mx_noise_float(p.mul(13)).mul(0.45)), mx_noise_float(p.mul(vec3(1.8, 52, 1.8))))); }); return q; })(lp, hurt).toVar(), w4 = nz.x, sc = nz.y;          /* (worked out only where there is damage) */ const bare = smoothstep(float(0.5), float(0.68), hurt.mul(1.02).add(w4.mul(0.3)).add(sc.mul(0.13))).mul(pic);
+    const pane = step(0.7, B.g).mul(step(A.r, 0.14)).mul(pic), cell = P.mul(8.5), cp = cell.sub(floor(cell)).sub(vec2(0.45, 0.55)), cr = cp.length(), star = smoothstep(float(0.16), float(0), abs(sin(cp.y.atan(cp.x).mul(4.5).add(sin(cr.mul(17)).mul(0.35))))).mul(smoothstep(float(0.62), float(0.1), cr)), ring = smoothstep(float(0.05), float(0), abs(fract(cr.mul(5).add(w4.mul(0.06))).sub(0.5))).mul(smoothstep(float(0.45), float(0.1), cr)), crack = star.max(ring.mul(0.7)).max(smoothstep(float(0.09), float(0), cr)).mul(smoothstep(float(0.14), float(0.34), hurt)).mul(pane);
+    m.colorNode = vec4(mix(mix(m.colorNode.rgb, mix(vec3(0.12, 0.115, 0.11), vec3(0.3, 0.3, 0.31), smoothstep(float(-0.1), float(0.55), sc)).mul(w4.mul(0.35).add(0.9)).mul(burnt.mul(-0.86).add(1)), bare.mul(float(1).sub(pane))), vec3(0.72, 0.78, 0.8), crack.mul(0.8)), 1); m.roughnessNode = mix(m.roughnessNode, float(0.78), bare.max(crack)); m.metalnessNode = mix(m.metalnessNode, float(0.35), bare.max(crack)); m.emissiveNode = m.emissiveNode.mul(smoothstep(float(0.62), float(0.3), hurt));
+  }
   if (o.phys) { m.clearcoatNode = mix(varying(step(abs(tint.sub(1)), 0.5)), A.a, pic); m.clearcoatRoughnessNode = float(0.05); m.clearcoatNormalNode = m.normalNode; } return m;
 }
 

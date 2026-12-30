@@ -1,5 +1,5 @@
 // What money buys. Upgrades: [key, label, what it does, ride factor it raises, gain per level, prices per level].
-export const UPGRADES = [['b', 'Freins', 'Freinage plus mordant', 'kBrk', 0.16, [220, 480]], ['a', 'Moteur', 'Accélération plus franche', 'kAcc', 0.13, [260, 560]], ['g', 'Pneus', 'Plus d’angle, plus de marge au freinage', 'kGrip', 0.1, [200, 440]]];
+export const UPGRADES = [['b', 'Freins', 'Freinage plus mordant', 'kBrk', 0.16, [220, 480]], ['a', 'Moteur', 'Accélération plus franche', 'kAcc', 0.13, [260, 560]], ['g', 'Pneus', 'Plus d’angle, plus de marge au freinage', 'kGrip', 0.1, [200, 440]], ['c', 'Renforts', 'La moto encaisse mieux les chocs et les chutes', 'kTough', 0.1, [240, 520]]];
 // Paint of the bike: [label, colour, price]. The last one is given for finishing chapter 5.
 export const PAINTS = [['Origine', null, 0], ['Noir mat', 0x0e0f11, 150], ['Blanc alpin', 0xe6e6e2, 150], ['Rouge course', 0xa8150f, 200], ['Bleu nuit', 0x0f2a6b, 200], ['Vert anglais', 0x0e3a27, 250], ['Orange rallye', 0xd2560c, 250], ['Jaune chantier', 0xe9b90f, 250], ['Gris ciment', 0x6c7176, 300], ['Or de la Ronde', 0xa8842c, 0]];
 // Ranks by experience.

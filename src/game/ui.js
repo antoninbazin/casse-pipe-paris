@@ -53,14 +53,14 @@ export function makeUI({ $, touch, audio, WHO }) {
   ui.close = () => { ui.modal = null; $('modal').hidden = true; if (ui.onModal) ui.onModal(); };
   // A card that can simply be left says how (its builder sets m.x): it then gets a cross that stays in sight however long the card is,
   // Escape leaves it, and so does a click beside it when the card dims the game.
-  ui.open = (kind, build) => { const m = ui.modal = { kind }, c = $('modalC'); c.replaceChildren(); c.className = 'card k-' + kind; $('modal').dataset.kind = kind; build(c, m);
+  ui.open = (kind, build) => { const m = ui.modal = { kind }, c = $('modalC'); if (kind !== 'talk') $('alert').hidden = true; c.replaceChildren(); c.className = 'card k-' + kind; $('modal').dataset.kind = kind; build(c, m);
     if (m.x) { const w = el('div', 'xw'), b = el('button', 'x', '✕'); b.type = 'button'; b.setAttribute('aria-label', 'Fermer'); b.onclick = () => { audio.play('ui'); if (ui.modal === m) m.x(); }; w.append(b); c.prepend(w); c.classList.add('hasx'); }
     $('modal').hidden = false; c.scrollTop = 0; if (jour) ui.journal(false); if (ui.onModal) ui.onModal(); return ui.modal; };
   // a click on the layer around the card: on the title screen a button of the menu under it takes over (the card gives way, the menu never
   // goes dead); otherwise it leaves a card that dims the game. The workshop and the dealer show the bike there: a click on it does nothing.
   // (only a press that BEGAN on that layer counts: the press that opened the card, on the small map for one, ends there too)
   let pressed = false; $('modal').addEventListener('pointerdown', e => { pressed = e.target === $('modal'); });
-  $('modal').addEventListener('click', e => { const m = ui.modal, L = $('modal'), mine = pressed; pressed = false; if (e.target !== L || !mine || !m || !m.x) return; const under = document.elementsFromPoint(e.clientX, e.clientY).map(q => (q.closest ? q.closest('#menu button') : null)).find(Boolean);
+  $('modal').addEventListener('click', e => { const m = ui.modal, L = $('modal'), mine = pressed; pressed = false; if (e.target === L && mine && m && m.kind === 'talk' && document.body.classList.contains('cine')) { const g = $('modalC').querySelector('.mbtn.go'); if (g) g.click(); return; }          /* a scene goes on with a touch anywhere */ if (e.target !== L || !mine || !m || !m.x) return; const under = document.elementsFromPoint(e.clientX, e.clientY).map(q => (q.closest ? q.closest('#menu button') : null)).find(Boolean);
     if (under) { m.x(); if (!ui.modal) under.click(); } else if (L.dataset.kind !== 'shop') { audio.play('ui'); m.x(); } });
   ui.btn = (c, text, fn, cls) => { const b = el('button', cls || 'mbtn', text); b.type = 'button'; b.onclick = () => { audio.play('ui'); fn(); }; c.append(b); return b; };
   ui.head = (c, small, h2, p) => { c.append(el('small', null, small), el('h2', null, h2)); if (p) c.append(el('p', null, p)); };
@@ -74,6 +74,8 @@ export function makeUI({ $, touch, audio, WHO }) {
   ui.saved = () => { const e = $('saved'); if (!e) return; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); };
   // a big message for the moments that matter (the police taking a vehicle, a fine): centred, it pops in, stays a few seconds and fades. It is kept in the journal too.
   let alertT = 0, alertOut = 0;
+  // the title of an act, over black, before its first scene
+  let ttT = 0; ui.title = (small, big) => { const t = $('actTitle'); clearTimeout(ttT); t.replaceChildren(el('small', null, small), el('b', null, big)); t.hidden = false; t.className = ''; void t.offsetWidth; t.className = 'in'; audio.play('blast', 0.35); ttT = setTimeout(() => { t.hidden = true; }, ui.instant ? 0 : 3400); };
   ui.alert = (kicker, title, text, big, ms = 6200) => {
     const a = $('alert'); if (!a) return; clearTimeout(alertT); clearTimeout(alertOut);
     if (text) { log.push({ who: null, text: title + ' ' + text }); if (log.length > 16) log.shift(); if (jour) renderJournal(); }

@@ -20,7 +20,7 @@ export function makeWorld(D, solid, blocks, segs) {
   return {
     lim,
     // one more obstacle: the outline [[x, z], …] of something standing on the pavement
-    block(r) { const s = { r, x0: Math.min(...r.map(p => p[0])), x1: Math.max(...r.map(p => p[0])), z0: Math.min(...r.map(p => p[1])), z1: Math.max(...r.map(p => p[1])) }; for (let i = Math.floor(s.x0 / CELL); i <= Math.floor(s.x1 / CELL); i++) for (let j = Math.floor(s.z0 / CELL); j <= Math.floor(s.z1 / CELL); j++) push(grid, key(i, j), s); },
+    block(r) { const s = { r, x0: Math.min(...r.map(p => p[0])), x1: Math.max(...r.map(p => p[0])), z0: Math.min(...r.map(p => p[1])), z1: Math.max(...r.map(p => p[1])) }; for (let i = Math.floor(s.x0 / CELL); i <= Math.floor(s.x1 / CELL); i++) for (let j = Math.floor(s.z0 / CELL); j <= Math.floor(s.z1 / CELL); j++) push(grid, key(i, j), s); return s; },
     // Ramps to jump from: { x, z (the low end, centred), a (which way it climbs), len, rise (length of the slope), wid, h }.
     // ramp(x, z) is the height of the deck above the street at that point.
     ramps: [],
@@ -29,20 +29,20 @@ export function makeWorld(D, solid, blocks, segs) {
       if (Math.abs(x) > lim || Math.abs(z) > lim) return true;
       const c = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!c) return false;
       for (const s of c) {
-        if (x < s.x0 - rad || x > s.x1 + rad || z < s.z0 - rad || z > s.z1 + rad) continue; if (inside(x, z, s.r)) return true;
+        if (s.off || x < s.x0 - rad || x > s.x1 + rad || z < s.z0 - rad || z > s.z1 + rad) continue; if (inside(x, z, s.r)) return true;
         for (let i = 0, j = s.r.length - 1; i < s.r.length; j = i++) if (nearest(x, z, s.r[j][0], s.r[j][1], s.r[i][0], s.r[i][1])[2] < rad) return true;
       }
       return false;
     },
     // like hit, but tells which way the wall faces: { nx, nz } points from the wall towards (x, z)
     probe(x, z, rad) {
-      if (Math.abs(x) > lim) return { nx: -Math.sign(x), nz: 0, kind: 'wall' }; if (Math.abs(z) > lim) return { nx: 0, nz: -Math.sign(z), kind: 'wall' };
-      const c = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!c) return null; let best = null, bd = 1e9, flip = false;
+      if (Math.abs(x) > lim) return { nx: -Math.sign(x), nz: 0, kind: 'wall', pen: Math.abs(x) - lim }; if (Math.abs(z) > lim) return { nx: 0, nz: -Math.sign(z), kind: 'wall', pen: Math.abs(z) - lim };
+      const c = grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))); if (!c) return null; let best = null, bd = 1e9, flip = false, bs = null;
       for (const s of c) {
-        if (x < s.x0 - rad || x > s.x1 + rad || z < s.z0 - rad || z > s.z1 + rad) continue; const inn = inside(x, z, s.r);
-        for (let i = 0, j = s.r.length - 1; i < s.r.length; j = i++) { const q = nearest(x, z, s.r[j][0], s.r[j][1], s.r[i][0], s.r[i][1]); if ((inn || q[2] < rad) && q[2] < bd) { bd = q[2]; best = q; flip = inn; } }
+        if (s.off || x < s.x0 - rad || x > s.x1 + rad || z < s.z0 - rad || z > s.z1 + rad) continue; const inn = inside(x, z, s.r);
+        for (let i = 0, j = s.r.length - 1; i < s.r.length; j = i++) { const q = nearest(x, z, s.r[j][0], s.r[j][1], s.r[i][0], s.r[i][1]); if ((inn || q[2] < rad) && q[2] < bd) { bd = q[2]; best = q; flip = inn; bs = s; } }
       }
-      if (!best) return null; const k = bd || 1e-6, g = flip ? -1 : 1; return { nx: (x - best[0]) / k * g, nz: (z - best[1]) / k * g, kind: 'wall' };
+      if (!best) return null; const k = bd || 1e-6, g = flip ? -1 : 1; return { nx: (x - best[0]) / k * g, nz: (z - best[1]) / k * g, kind: 'wall', pen: flip ? rad + bd : rad - bd, s: bs };
     },
     kerb(x, z) { const c = bgrid.get(key(Math.floor(x / BC), Math.floor(z / BC))); if (c) for (const b of c) if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inside(x, z, b.r) && !b.h.some(h => inside(x, z, h))) return 0.15; return 0; },
     street(x, z) { const c = sgrid.get(key(Math.floor(x / BC), Math.floor(z / BC))); let best = '', bd = 1e9; if (c) for (const s of c) { const d = nearest(x, z, s[0], s[1], s[2], s[3])[2] - s[4]; if (d < bd) { bd = d; best = s[6]; } } return bd < 5 ? best : ''; },
@@ -66,7 +66,7 @@ export const PROFILE = {
   velo: { acc: 2.6, top: 9.5, grip: 8, yaw: 1.5, rad: 0.4, nose: 0, two: true, back: 1, roll: 3.4, gears: 1 },
 };
 // Thresholds, in m/s of closing speed along the contact normal.
-export const IMPACT = { bump: 2.2, fall: 6.2, ped: 4.5 };
+export const IMPACT = { bump: 2.2, fall: 7, ped: 8 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), LOCK = { thr: 0, brk: 1, steer: 0, pull: 0, rear: 0 };
 const BLIP = 0.17;                                                  // seconds of throttle, at a standstill, before the clutch bites
 // the road speed at which gear k (of n) runs out, as a share of the top speed
@@ -90,7 +90,7 @@ export function makeRide(world, start) {
   S.fall = (why, nx = 0, nz = 0) => {
     if (S.down) return; const vx = Math.sin(S.dir) * S.v, vz = Math.cos(S.dir) * S.v, into = -(vx * nx + vz * nz), tx = vx + nx * into * 1.25, tz = vz + nz * into * 1.25;      // what is left once the obstacle took its share, plus a small bounce
     const side = Math.abs(S.lean) > 0.08 ? Math.sign(S.lean) : (Math.random() < 0.5 ? -1 : 1);
-    S.down = { t: 0, why, side, vx: tx * 0.62, vz: tz * 0.62, spin: (Math.random() - 0.5) * 3 + side * 1.2, rest: 0, body: { x: S.x, z: S.z, a: S.a + Math.PI, vx: tx * 0.8 + vx * 0.12, vz: tz * 0.8 + vz * 0.12, lie: 0 } };
+    S.down = { t: 0, why, side, vx: tx * 0.62, vz: tz * 0.62, spin: (Math.random() - 0.5) * 3 + side * 1.2, rest: 0, body: { x: S.x, z: S.z, a: S.a + Math.PI, vx: tx * 0.8 + vx * 0.12, vz: tz * 0.8 + vz * 0.12, lie: 0.45, y: 0.7, vy: why === 'grip' || why === 'slide' ? 0.4 : Math.min(5.2, 0.8 + Math.max(0, into) * 0.3) } };          /* over the bars, or over the bonnet: he flies, then slides */
     S.ev.push({ k: 'fall', why, v: S.v }); S.v = 0; S.steer = 0; S.tilt = 0; S.wh = S.sto = S.burn = S.boost = S.slide = 0; S.air = false; S.vy = 0;
   };
   const slide = (o, dt, rad, drag) => {
@@ -101,7 +101,7 @@ export function makeRide(world, start) {
   };
   const downStep = dt => {
     const d = S.down; d.t += dt; const sp = slide(Object.assign(d, { x: S.x, z: S.z }), dt, 0.55, 8.5); S.x = d.x; S.z = d.z;
-    slide(d.body, dt, 0.35, 5.5); d.body.lie = Math.min(1, d.body.lie + dt * 4);
+    { const b = d.body; b.vy -= 9.8 * dt; b.y += b.vy * dt; if (b.y <= 0) { b.y = 0; b.vy = b.vy < -2.5 ? -b.vy * 0.25 : 0; } slide(b, dt, 0.35, b.y > 0.05 ? 0.4 : 5.5); b.lie = Math.min(1, b.lie + dt * 4); }
     S.a += d.spin * dt * Math.min(1, sp / 6); S.dir = S.a; S.lean += (d.side * 1.46 - S.lean) * Math.min(1, dt * 9); S.pitch *= 1 - Math.min(1, dt * 6); S.scrape = sp > 1.5 ? sp : 0; S.rpm += (0.12 - S.rpm) * Math.min(1, dt * 5); S.eng = S.rpm; S.flare = 0; S.gear = 0;
     if (sp < 0.3 && Math.hypot(d.body.vx, d.body.vz) < 0.3) d.rest += dt;
     if (d.rest > 1.5 || d.t > 7) { S.down = null; S.lean = 0; S.scrape = 0; S.ev.push({ k: 'up' }); }
@@ -111,7 +111,7 @@ export function makeRide(world, start) {
   S.step = dt => {
     if (S.down) return downStep(dt);
     const I = S.lock ? LOCK : S.in, P = S.prof || S.own || PROFILE.bike, own = !S.prof, wet = (S.wet || 0) * (P.rain === undefined ? 1 : P.rain), n = P.gears || 1, v0 = S.v;
-    const kA = own ? (S.kAcc || 1) * (S.kDmg || 1) : 1, grip = (own ? S.kGrip || 1 : 1) * (1 - 0.24 * wet), rear = I.rear || 0, pull = I.pull || 0;
+    const kA = own ? (S.kAcc || 1) * (S.kDmg || 1) : (S.kCar || 1), grip = (own ? S.kGrip || 1 : S.kCarG || 1) * (1 - 0.24 * wet), rear = I.rear || 0, pull = I.pull || 0;
     S.steer += (I.steer - S.steer) * Math.min(1, dt * (I.steer ? 4.5 : 7)); S.t += dt;
     // ---- gearbox: it changes up near the red line, down when the engine would labour; a change cuts the drive for an instant ----
     if (S.gear >= n) S.gear = n - 1;
@@ -130,9 +130,10 @@ export function makeRide(world, start) {
     // ---- speed ----
     if (S.air) S.v = Math.max(0, S.v - 0.06 * S.v * dt);
     else {
-      const env = Math.max(0, 1 - Math.pow(S.v / P.top, 1.6)), tq = n > 1 ? 0.74 + 0.44 * Math.sin(Math.PI * Math.min(1, S.rpm)) : 0.84 + 0.24 * Math.sin(Math.PI * Math.min(1, S.rpm));          // a power band: weak at the bottom, strong in the middle, fading at the red line (a bicycle has no such thing)
+      if (!P.two) { const go = S.nosL > 0 && pull && I.thr && S.v > 3 && S.nos > (S.nosOn ? 0 : 0.12); S.nosOn = go; S.nos = go ? Math.max(0, S.nos - dt / 3) : Math.min(1, (S.nos === undefined ? 1 : S.nos) + dt / 15); } else S.nosOn = false;          /* nitro: three seconds of it, then it fills again */
+      const env = Math.max(0, 1 - Math.pow(S.v / (P.top * (S.nosOn ? 1.08 + 0.08 * S.nosL : 1)), 1.6)), tq = n > 1 ? 0.74 + 0.44 * Math.sin(Math.PI * Math.min(1, S.rpm)) : 0.84 + 0.24 * Math.sin(Math.PI * Math.min(1, S.rpm));          // a power band: weak at the bottom, strong in the middle, fading at the red line (a bicycle has no such thing)
       const cap = S.limit > 0 && !S.air ? S.limit : 0, held = blip || (cap && S.v >= cap);                           // the clutch still in, or the limiter holding the speed
-      const acc = (held ? 0 : I.thr * P.acc * kA * env * tq * (1 + 0.8 * S.flare) * (S.shiftT > 0 ? 0.2 : 1) * (S.boost > 0 ? 1.22 : 1)) - (cap && S.v > cap + 0.4 ? Math.min(7, (S.v - cap) * 3) : 0), brk = (I.brk * (P.two ? 12 : 10) * (own ? S.kBrk || 1 : 1) + rear * (P.two ? 5 : 6.5)) * (1 - 0.2 * wet);
+      const acc = (held ? 0 : I.thr * P.acc * kA * env * tq * (1 + 0.8 * S.flare) * (S.shiftT > 0 ? 0.2 : 1) * (S.boost > 0 ? 1.22 : 1) * (S.nosOn ? 1.5 + 0.35 * S.nosL : 1)) - (cap && S.v > cap + 0.4 ? Math.min(7, (S.v - cap) * 3) : 0), brk = (I.brk * (P.two ? 12 : 10) * (own ? S.kBrk || 1 : S.kCarB || 1) + rear * (P.two ? 5 : 6.5)) * (1 - 0.2 * wet);
       const drag = 0.35 + 0.012 * S.v + (I.thr || n < 2 ? 0 : 0.9 * S.rpm);                    // rolling, air, and the engine holding the bike back off the throttle
       S.v = Math.max(0, S.v + (acc - brk - (S.v > 0.05 ? drag : 0)) * dt); if ((I.brk || rear) && S.v < 0.3) S.v = 0;
     }
@@ -145,7 +146,7 @@ export function makeRide(world, start) {
       S.tilt += clamp((I.steer * lim * (lifted ? 0.35 : 1) - S.tilt) * 9, -rr, rr) * dt;
       const k = clamp((S.v - 2) / 4.5, 0, 1); w = k * 9.81 * Math.tan(S.tilt) / Math.max(S.v, 2) + (1 - k) * S.steer * P.yaw * Math.min(1, S.v / 1.2);       // walking pace: the handlebar steers
       if (rear && S.v > 3) w *= 1.3;
-    } else { w = S.steer * Math.min(P.yaw, P.grip * grip / Math.max(S.v, 1)) * (S.v < 1.2 ? S.v / 1.2 : 1) * (rear && S.v > 6 ? 1.55 : 1); S.tilt = 0; }
+    } else { w = S.steer * Math.min(P.yaw, P.grip * grip / Math.max(S.v, 1)) * (S.v < 1.2 ? S.v / 1.2 : 1) * (rear && S.v > 6 ? 1.55 : 1) - (S.pull || 0) * Math.min(1, S.v / 9); S.tilt = 0; }          /* (a car with a bent wheel pulls to one side) */
     S.a -= w * dt; S.wob *= Math.max(0, 1 - dt * 3);
     S.lean += ((P.two ? Math.atan(S.v * w / 9.81) : -clamp(S.v * w * 0.0045, -0.045, 0.045)) + Math.sin(S.t * 19) * S.wob * (P.two ? 0.12 : 0.02) - S.lean) * Math.min(1, dt * (P.two ? 14 : 5));
     S.pitch += ((S.v - v0) / Math.max(dt, 1e-3) * 0.0042 - S.pitch) * Math.min(1, dt * 5);      // squat under power, dive under braking
@@ -165,31 +166,41 @@ export function makeRide(world, start) {
     // braking hard while leaned over at speed: the front lets go (better tyres forgive more)
     S.slip = P.two && I.brk && S.v > 13 && Math.abs(S.lean) > 0.42 * grip ? (S.slip || 0) + dt : 0; if (S.slip > 0.1) S.squeal = 1; if (S.slip > 0.55) return S.fall('grip');
     S.squeal = Math.max(0, (S.squeal || 0) - dt * 3); if ((I.brk || rear) && S.v > 9 && !S.lock) S.squeal = Math.max(S.squeal, Math.min(1, S.v / 30)); if (S.slide > 0.25 || S.burn > 0.15) S.squeal = Math.max(S.squeal, 0.8);
+    if (!P.two && world.crash) {          // four wheels: a body with a mass (crash.js); nothing stops it dead
+      if (I.brk && !I.thr && S.v < 0.12) S.v = 0; if (I.brk && !I.thr && S.v === 0 && !S.lock && Math.hypot(S.kx || 0, S.kz || 0) < 0.8) { S.revT = (S.revT || 0) + dt; if (S.revT > 0.3) { S.rev = Math.min(P.back * 2.1, (S.rev || 0) + 3.4 * dt); S.a += S.steer * Math.min(0.75, S.rev * 0.4) * dt; S.dir = S.a; } }          /* it gathers speed, and a shock takes it all back: touching a wall while backing up is not a new blow at every frame */ else { S.revT = 0; S.rev = 0; }
+      const w = world.crash.drive(S, P, dt); if (w) { S.ev.push({ k: 'hit', kind: w.kind === 'two' ? 'veh' : w.kind, o: w.o, into: w.into, v: S.v, nx: w.nx, nz: w.nz, dv: w.dv }); if (w.dv > 1.5) S.wob = Math.min(1, w.dv / 5); if (w.dv > 7) S.ev.push({ k: 'smash', into: w.into, kind: w.kind }); }
+      return rise(dt, P);
+    }
     const vx = Math.sin(S.dir) * S.v, vz = Math.cos(S.dir) * S.v, free = (!world.dyn || !world.dyn(S.x, S.z, 0.25)) && !(S.air && S.y - S.yk > 1.15);       // traffic blocks the way, unless it is already on top of us (or far below)
     // holding the brake at a standstill backs away slowly (pushed with the feet on a bike), so a wall is never a trap
     if (I.brk && !I.thr && S.v === 0 && !S.lock) { S.revT = (S.revT || 0) + dt; if (S.revT > 0.4) { S.a += S.steer * 0.9 * dt; S.dir = S.a; const bx = S.x - Math.sin(S.a) * P.back * dt, bz = S.z - Math.cos(S.a) * P.back * dt, tx = bx - Math.sin(S.a) * (P.nose || 0.4), tz = bz - Math.cos(S.a) * (P.nose || 0.4); if (!world.probe(tx, tz, P.rad * 0.9) && !(free && world.dyn && world.dyn(tx, tz, P.rad * 0.8))) { S.x = bx; S.z = bz; S.rev = P.back; } else S.rev = 0; } } else { S.revT = 0; S.rev = 0; }
     /* squeezed inside the margin of a wall or of a vehicle (backed up to it, got up beside it, a car pulled up against it): eased out of it */
     { const c0 = contact(S.x, S.z, free); if (c0 && c0.kind !== 'ped') { const px = S.x + c0.nx * 1.2 * dt, pz = S.z + c0.nz * 1.2 * dt; if (!world.probe(px, pz, P.rad * 0.6)) { S.x = px; S.z = pz; } } }
-    const nx = S.x + vx * dt, nz = S.z + vz * dt; let c = S.v > 0.01 ? contact(nx, nz, free) : null; S.scrape = 0;
+    S.kx = S.kz = S.kw = 0; const nx = S.x + vx * dt, nz = S.z + vz * dt; let c = S.v > 0.01 ? contact(nx, nz, free) : null; S.scrape = 0;
     /* already against it and moving away: it does not hold the bike (backed up to a wall, got up beside a car, a car pulled up against it).
        Without this, a bike a few centimetres inside the margin of a wall could not ride off in any direction. */
     if (c && vx * c.nx + vz * c.nz > 0 && contact(S.x, S.z, free)) c = null;
     if (!c) { S.x = nx; S.z = nz; }
     else {
       const o = c.o, ovx = o && o.v ? Math.sin(o.a) * o.v : 0, ovz = o && o.v ? Math.cos(o.a) * o.v : 0, into = -((vx - ovx) * c.nx + (vz - ovz) * c.nz);     // closing speed along the normal
+      const T = world.crash && (c.post || (o && c.kind !== 'ped')) ? world.crash.touch(S, c, vx, vz) : null; if (T && T.through) { S.x = nx; S.z = nz; S.v *= T.keep; S.wob = 1; S.ev.push({ k: 'hit', kind: 'light', o: c.post, into: 1.6, v: S.v, nx: c.nx, nz: c.nz }); return rise(dt, P); }
       S.ev.push({ k: 'hit', kind: c.kind, o, into, v: S.v, nx: c.nx, nz: c.nz });
+      if (c.kind === 'ped' && world.crash && S.v > 2 && S.v <= IMPACT.ped) { if (o) world.crash.struck(o, vx, vz); S.x = nx; S.z = nz; S.v *= 0.72; S.wob = 1; return rise(dt, P); }          /* at town speed the bike shoves him over and wobbles on */
       if (!P.two) {                                                       // four wheels: no fall; people are knocked aside, a hard hit stops the car dead
         if (c.kind === 'ped') { S.x = nx; S.z = nz; S.v *= 0.9; return; }
         if (into > IMPACT.fall) { S.ev.push({ k: 'smash', into, kind: c.kind }); S.v *= 0.12; S.wob = 1; }
-      } else if (c.kind === 'ped' ? S.v > IMPACT.ped : into > IMPACT.fall) return S.fall(c.kind, c.nx, c.nz);
+      } else if (c.kind === 'ped' ? S.v > IMPACT.ped : into > IMPACT.fall * (S.kFall || 1)) { if (c.kind === 'ped' && o && world.crash) world.crash.struck(o, vx, vz); return S.fall(c.kind, c.nx, c.nz); }
       // glancing or slow: keep what runs along the obstacle, turn the bike that way, lose speed to the scrape
       const tx = -c.nz, tz = c.nx, along = vx * tx + vz * tz, g = Math.sign(along) || 1, keep = Math.abs(along);
-      S.v = Math.max(0, keep - Math.min(keep, Math.max(0, into) * 0.7) - 3 * dt); if (into > IMPACT.bump) S.wob = 1;        // the wall takes what went into it, friction a share of the rest
-      if (keep > 1 && keep > into) S.a += wrap(Math.atan2(tx * g, tz * g) - S.a) * Math.min(1, dt * 14); S.dir = S.a; S.tilt *= 0.5;
+      S.v = Math.max(0, keep - Math.min(keep, Math.max(0, into) * 0.5) - 3 * dt); if (into > IMPACT.bump) S.wob = 1;        // the wall takes what went into it, friction a share of the rest
+      if (keep > 1 && keep > into) S.a += wrap(Math.atan2(tx * g + c.nx * 0.03, tz * g + c.nz * 0.03) - S.a) * Math.min(1, dt * 26);          /* and a hair away from it, or he would scrape it at every frame */ S.dir = S.a; S.tilt *= 0.5;
       const sx = S.x + tx * g * S.v * dt + c.nx * 0.02, sz = S.z + tz * g * S.v * dt + c.nz * 0.02; if (!contact(sx, sz, free)) { S.x = sx; S.z = sz; S.scrape = c.kind === 'ped' ? 0 : S.v; } else S.v = 0;
       if (P.two && I.thr && !I.brk && c.kind !== 'ped' && S.v < 0.6) { S.a += wrap(Math.atan2(tx * g, tz * g) - S.a) * Math.min(1, dt * 3.4); S.dir = S.a; }      /* nose against it with the throttle on: the bike is walked round until it can go along */
     }
-    // ---- height: kerbs are climbed, a ramp is followed, and its end is a take-off ----
+    return rise(dt, P);
+  };
+  // ---- height: kerbs are climbed, a ramp is followed, and its end is a take-off ----
+  const rise = (dt, P) => {
     const k = world.kerb(S.x, S.z), r = world.ramps.length ? world.ramp(S.x, S.z) : 0;
     if (S.air) {
       S.vy -= 13 * dt; S.y += S.vy * dt; S.airT += dt; S.yk = k; S.rh = r;

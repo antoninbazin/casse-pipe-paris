@@ -95,7 +95,7 @@ export function makeRoam(X, scene) {
     roam.calm = () => { if (roam.patrol) end('', 0); cool = 0; };
     if (busy) return end('La patrouille a mieux à faire.', 0);
     if (inside || foot.sit) { p.hide += dt; if (p.hide > 5) return end('Planqué. La patrouille est passée sans te voir.', 0); } else p.hide = 0;
-    if (gap > SHAKE) { p.ok += dt; if (p.ok > 2.5) { G.stat.lost = (G.stat.lost || 0) + 1; if (X.drive) X.drive.wanted = 0; return end('Semé : ' + SHAKE + ' mètres d’avance, ils ne te voient plus. Tu es tranquille.', 0); } } else p.ok = 0;
+    if (gap > SHAKE && me.v > 2) { p.ok += dt;          /* (standing still shakes nobody off) */ if (p.ok > 2.5) { G.stat.lost = (G.stat.lost || 0) + 1; if (X.drive) X.drive.wanted = 0; return end('Semé : ' + SHAKE + ' mètres d’avance, ils ne te voient plus. Tu es tranquille.', 0); } } else p.ok = 0;
     /* twenty seconds of chase without a catch: they give up for good, and whatever they were after (a stolen car too) is forgotten */
     if (p.t > CHASE && !(p.sus > 0)) { G.stat.lost = (G.stat.lost || 0) + 1; if (X.drive) X.drive.wanted = 0; return end('Vingt secondes qu’ils te courent après : la patrouille abandonne. Tu es tranquille.', 0); }
     if (gap < 6 && p.t > 7 && !inside && !foot.sit) { p.sus += dt; if (p.sus > 2.2) { const big = roam.heat >= 2.9, fine = Math.round((big ? 260 : 120) * X.diff.fine); G.stat.fines = (G.stat.fines || 0) + fine; return end((big ? 'Mise en danger d’autrui : ' : 'Trouble à l’ordre public : ') + fine + ' € d’amende. Circulez.', fine); } } else p.sus = 0;

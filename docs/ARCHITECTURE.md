@@ -414,3 +414,28 @@ Une image prenait 36 ms de JavaScript sur la machine de mesure (WebGL 2, à 20 m
 
 ### Outils
 Un contrôle utile après un gros changement, esbuild ne signalant pas un nom jamais déclaré : compiler `src/` avec TypeScript (`checkJs`) et ne garder que les erreurs 2304.
+
+## Phase 15 (30/12, soir) — les chocs, l'histoire de Valmont, ce que le joueur devient
+### Les chocs (`engine/crash.js`)
+Tout véhicule est une boîte orientée avec une masse (`MASS`). `solve` applique une impulsion au point de contact (rebond, frottement, rotation) : le plus léger part, le plus lourd continue. Le trafic roule sur des rails tant que rien ne le touche ; touché, il devient un corps libre (`o.phys` : vitesse, rotation, adhérence au sol), puis retrouve sa file (`rejoin`) ou reste une épave (`o.dead`).
+- `C.drive` : les quatre roues du joueur (appelé par `ride.js`). `C.touch` : la moto. `C.move` : les véhicules qui se conduisent seuls (`game/pilot.js`). `C.rails()` : ceux qui suivent un chemin quoi qu'il arrive (on les sent, on ne les pousse pas).
+- Dégâts : `o.dm = { hp, f, b, l, r, burnt }` — un état de 1 à 0 et l'enfoncement de chaque face ; `C.hurt(o, px, pz, dv)` : `dv` est la vitesse que le choc a prise au véhicule. Un seul choc ne prend jamais plus de 45 % à ce que conduit le joueur ; les cibles de mission (`o.foe`) cèdent 1,8 fois plus vite.
+- Sous 2,2 m/s (`dv`), un contact raye sans rien coûter : rester appuyé contre un mur n'use pas la voiture. `o.tough` (véhicule prêté) et `C.plot` (0,5 dans les étapes où il faut percuter ou fuir) allègent ce que prend le joueur.
+- Dessin : l'attribut par exemplaire `iD` (avant, arrière, gauche, droite) enfonce les sommets dans `uber.js`, froisse les normales, raye la peinture, fend les vitres et éteint les phares.
+- Mobilier : la table `POST` (rayon, masse, résistance) et `BLOCK` (abribus, stations de vélos, kiosques). Ce qui cède est retiré de son lot (`scatter.js` : `broken`) et devient un débris qui vole (`C.loose`).
+- Personnes : `C.throw` les lance (trajectoire, glissade), `traffic.js` les remet debout. Un pilote éjecté garde son casque (`p.helm`, `people.js`).
+- Tout ce qui se passe est écrit dans `C.ev` et lu une fois par image par `game/wreck.js` : bruits, étincelles, éclats, blessures, constat, feu, explosion, réparation.
+
+### L'histoire (`content/story-5.js`)
+« Les nuits de Valmont » : trois actes, douze missions, à côté de la carrière. Mêmes champs que les autres missions, plus `act`, `n`, `at` (le halo rouge, fixe) et `gives` (`car`, `bonus`, `money`). `missions.nextAffair()` propose la suivante ; `ENDING5` choisit la dernière carte selon les réponses ; `S.credits` déroule le générique. Une réponse efface ses concurrentes (`X.unflag`), si bien qu'une mission rejouée suit le nouveau choix.
+Étapes ajoutées (`game/steps.js`) : `wreck` (mettre des véhicules hors d'usage), `guard` (protéger un véhicule), `hunted` (semer n étoiles), `rush` (course où l'on se pousse), `steal`, `fly`, `drop`. Véhicules : `X.pilots.add(type, lieu, { mode, v, armor })`, modes `flee`, `ram`, `attack`, `go`, `race`, `wait`.
+Ce qui rend les étapes jouables : le véhicule prêté attend sur la chaussée, dans sa file et dans le bon sens (`D.lane`) ; un fuyard ralentit quand il a pris de l'avance ; la police renonce au bout de 75 s ; `traffic.calm` vide à moitié les rues quand on n'a pas le droit de ralentir ; et `M.ease` (nombre d'échecs) rend chaque nouvel essai plus facile.
+
+### Les scènes (`game/cine.js`)
+Tout dialogue de rue est filmé : les personnages se placent sur le bout de trottoir libre le plus proche, la caméra choisit un plan sans rien devant l'objectif (murs, troncs, lampadaires). Dans une boutique ou en l'air, la carte de dialogue d'avant sert toujours.
+
+### Ce que le joueur devient (`content/skills.js`, `game/progress.js`)
+Six compétences sur cinq niveaux, un point par niveau d'expérience ; écurie de voitures (`G.cars`), préparation, papiers au Hangar ; ralenti (`X.focus`, touche C, coupé en salon). Vie : `G.vie`, `X.wreck.wound`. Tout est en données : une ligne par compétence, préparation ou prix.
+
+### Tests ajoutés
+`test/chocs.mjs` (chocs mesurés en jeu, mobilier, piétons, feu, garage, compétences) et `test/affaire.mjs` (les douze missions jouées jusqu'à la dernière carte ; `node test/affaire.mjs af6` n'en joue qu'une partie). `test/conduite.mjs` conduit vraiment les seize étapes au volant (GPS, trafic, freins, trois essais) : le conducteur est maladroit et le trafic change à chaque fois, donc un échec isolé n'est pas une panne ; il sert à voir qu'une étape reste gagnable. Un test qui fait avancer le jeu sans `c.frame` doit appeler aussi `c.crash.step(dt, joueur)`.

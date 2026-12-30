@@ -16,6 +16,10 @@
 //                   flash: {kmh, n, radar}  be caught by n speed cameras above that speed (radar: index of one camera in particular; noFine: true)
 //                   catch: {v}      catch up with a scooter that flees and stay on its tail
 //                   scene: [[who, line]…] (+ ask: [question, [[answer, flag, reply, {money, debt}]…]])   a dialogue; the answer chosen sets a flag
+//                   wreck: {type, n, v, armor, escort, mode, col}   ram vehicles that really drive until they stop for good (game/pilot.js)
+//                   guard: {type, v, armor, waves, every, max}  a vehicle of ours drives to `to`; keep the attackers off it
+//                   hunted: stars   get rid of that many stars (the def needs law: 1)      steal: {type, col}  take the car that waits at `to`
+//                   rush: {type, n, v}   a race against cars that push back                fly: {r}  reach `to` in a helicopter   drop: {r, tower}  land there by parachute
 // Conditions        if: 'flag' / unless: 'flag'   the step only exists when that answer was (not) given, in this mission or an earlier one
 // Vehicle           veh: 'van' | 'car' | 'velo' | 'moto'   the step is done at the wheel of a vehicle lent for the job (the player is put in it)
 // Modifiers         maxv / minv (+maxvFail, minvFail)   pax: {who, warn, fail}   fragile: hits allowed (+fragName, fragFail)
@@ -28,14 +32,16 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // A pursuit is lost by distance (SHAKE metres for 2.5 s) or by time: a police patrol gives up after CHASE seconds without a catch
 // (the same in free roaming: game/roam.js), a gang or hired men after GANG seconds. Each failure at the same step slows them (M.ease).
 const CHASE = 20, GANG = 30, SHAKE = 70, cop = st => st.chase === true && !st.chaser, keep = st => (cop(st) ? CHASE : GANG);
-export const goalOf = st => (st.scene ? 'scene' : st.stunt ? 'stunt' : st.flash ? 'flash' : st.catch ? 'catch' : st.fight ? 'fight' : st.smash ? 'smash' : st.buy ? 'buy' : st.sit ? 'sit' : st.shadow ? 'shadow' : st.canvass ? 'canvass' : st.chase ? 'chase' : st.tail ? 'tail' : st.collect || st.search ? 'gather' : st.honk ? 'honk' : st.runner ? 'runner' : st.photo ? 'photo' : 'reach');
+export const goalOf = st => (st.scene ? 'scene' : st.wreck ? 'wreck' : st.guard ? 'guard' : st.hunted ? 'hunted' : st.fly ? 'fly' : st.drop ? 'drop' : st.steal ? 'steal' : st.rush ? 'rush' : st.stunt ? 'stunt' : st.flash ? 'flash' : st.catch ? 'catch' : st.fight ? 'fight' : st.smash ? 'smash' : st.buy ? 'buy' : st.sit ? 'sit' : st.shadow ? 'shadow' : st.canvass ? 'canvass' : st.chase ? 'chase' : st.tail ? 'tail' : st.collect || st.search ? 'gather' : st.honk ? 'honk' : st.runner ? 'runner' : st.photo ? 'photo' : 'reach');
 
 // ------------------------------------------------------------------ goals
 // enter(X, M, st)   tick(X, M, st, dt) -> true when done, a string to fail      on(X, M, st, event, data)   bits(X, M, st, out)
 // flags: noGoal (no light column), noGps (no route)
+// a chase by the police that lasts: they give up in the end, sooner at each new try
+const lastOut = M => Math.max(35, 75 - 15 * (M.ease | 0));
 export const GOALS = {
   // a scene between the characters, wherever the player is: lines [who, text], then possibly a question whose answers set flags
-  scene: { noGoal: true, noGps: true, enter(X, M, st) { M.busy = 1; X.talk({ who: st.scene[0][0], say: st.scene, ask: st.ask }, () => { M.busy = 0; X.done(); }); }, tick() { } },
+  scene: { noGoal: true, noGps: true, enter(X, M, st) { M.busy = 1; if (st.title) { const a = X.missions.act(M.def); if (a) X.ui.title(a[0], a[1]); } X.talk({ who: st.scene[0][0], say: st.scene, ask: st.ask }, () => { M.busy = 0; X.done(); }); }, tick() { } },
   reach: {
     enter(X, M, st) {
       const T = M.T; if (st.actor) { X.ext('motoP', T.x + 2.6, T.z + 1.2, 1.2); X.npc(st.actor, T.x + 3.4, T.z + 2.4, 2.4); } if (st.suv) X.ext('suv', T.x + 3, T.z + 1, 0.4, 0x101114);
@@ -77,13 +83,52 @@ export const GOALS = {
     enter(X, M, st) { const me = X.me, gang = st.chase === 'gang', back = X.foot.on ? 30 : 16; M.npc = X.ext(st.chaser || (gang ? 'scoot' : 'police'), me.x - Math.sin(me.a) * back, me.z - Math.cos(me.a) * back, me.a, st.chaser ? 0x101114 : gang ? 0xa6d21f : 0xf1f1ee); M.k = Math.max(0, X.trail.length - 6); M.grace = X.foot.on ? 10 : 4; X.say(null, st.chaser ? 'Ils démarrent derrière toi. File !' : gang ? 'Les Scootards démarrent. Remonte et file !' : 'Gyrophare dans le rétro. File !', 3500); X.bus.emit('chase', { on: true, gang }); },
     leave(X) { X.bus.emit('chase', { on: false }); },
     tick(X, M, st, dt) {
-      const n = M.npc, me = X.me, trail = X.trail, gap = dist(n, me); if (X.ride.down) M.grace = Math.max(M.grace, M.stepT + 3.5);          /* a fall: they circle, they do not pounce */ const hold = gap < 11 && M.stepT < M.grace; M.k = Math.min(trail.length - 1, M.k + (hold ? 0 : dt * (12.4 + (M.def.chap || 0) * 0.2 + X.diff.chase) * (1 - 0.08 * Math.min(3, M.ease || 0)) / 3)); const a = trail[Math.floor(M.k)] || [n.x, n.z]; if (Math.hypot(a[0] - n.x, a[1] - n.z) > 0.5) n.a = Math.atan2(a[0] - n.x, a[1] - n.z); n.x += (a[0] - n.x) * Math.min(1, dt * 4); n.z += (a[1] - n.z) * Math.min(1, dt * 4);
+      const n = M.npc, me = X.me, trail = X.trail, gap = dist(n, me); if (n.bump > 2) { n.bump = 0; M.k = Math.max(0, M.k - 3); M.grace = Math.max(M.grace, M.stepT + 1.6); M.sus = 0; }          /* shoved: it loses ground */ if (X.ride.down) M.grace = Math.max(M.grace, M.stepT + 3.5);          /* a fall: they circle, they do not pounce */ const hold = gap < 11 && M.stepT < M.grace; M.k = Math.min(trail.length - 1, M.k + (hold ? 0 : dt * (12.4 + (M.def.chap || 0) * 0.2 + X.diff.chase) * (1 - 0.08 * Math.min(3, M.ease || 0)) / 3)); const a = trail[Math.floor(M.k)] || [n.x, n.z]; if (Math.hypot(a[0] - n.x, a[1] - n.z) > 0.5) n.a = Math.atan2(a[0] - n.x, a[1] - n.z); n.x += (a[0] - n.x) * Math.min(1, dt * 4); n.z += (a[1] - n.z) * Math.min(1, dt * 4);
       X.mark(0, n.x, 2.1, n.z, st.chase === 'gang' ? '#c8f03a' : Math.floor(X.clock() * 6) % 2 ? '#2a6bff' : '#ff2a2a', 0.45); if (gap > SHAKE) { M.okT += dt; if (M.okT > 2.5) return true; } else M.okT = 0;
       /* nobody keeps it up for ever: twenty seconds without a catch for a patrol, thirty for a gang */
       if (M.stepT > keep(st) && !(M.sus > 0)) { X.say(null, cop(st) ? 'Vingt secondes sans te rattraper : la patrouille abandonne.' : st.chaser ? 'Trente secondes que tu les promènes : ils décrochent.' : 'Trente secondes que tu les promènes : les Scootards lâchent l’affaire.', 3200, { quiet: true }); return true; }
       if (gap < 6 && M.stepT > M.grace) { M.sus += dt; if (M.sus > 2) { if (st.chase === 'gang') return 'Rattrapé par les Scootards. Ils gardent ton rétroviseur en souvenir.'; X.G.money = Math.max(0, X.G.money - 90); return 'Rattrapé. 90 € d’amende et un sermon sur le bruit.'; } } else M.sus = 0;
     },
     bits(X, M, st, out) { out.push('sème-les : ' + Math.min(SHAKE, Math.round(dist(M.npc, X.me))) + '/' + SHAKE + ' m · ou tiens ' + Math.max(0, Math.ceil(keep(st) - M.stepT)) + ' s'); },
+  },
+  // vehicles to put out of action: they drive for real, they push back, and each shock counts
+  wreck: {
+    noGoal: true, noGps: true,
+    enter(X, M, st) { const w = st.wreck, me = X.me, P = X.pilots, at = w.at ? X.PL[w.at] : null; M.foes = []; M.mates = []; for (let i = 0; i < (w.n || 1); i++) { const p = at ? { x: at.x + (i % 2 ? 3.2 : 0), z: at.z + i * 6.5, a: at.a || 0 } : P.spot(me, 26 + i * 16, 48 + i * 22, i < 2); const e = P.add(w.type || 'suv', p, { mode: w.mode || 'flee', v: w.v || 15, col: w.col == null ? 0x101114 : w.col, armor: (w.armor || 1) * (1 + 0.15 * (X.diff.rival || 0) / 1.6) / (1 + 0.12 * Math.min(4, M.ease || 0)) }); if (w.mode !== 'wait') e.a = p.a + (w.mode === 'ram' ? 0 : Math.PI); M.foes.push(e); } for (let i = 0; i < (w.escort || 0); i++) M.mates.push(P.add('suv', P.spot(M.foes[0], 14, 40), { mode: 'ram', v: 19, col: 0x101114, armor: 1.1 })); X.bus.emit('race', { on: true }); if (st.say) X.say(st.say[0], st.say[1], 4600); },
+    leave(X, M) { X.bus.emit('race', { on: false }); },
+    tick(X, M, st, dt) { let near = 1e9, left = 0; M.foes.forEach((e, i) => { if (e.out) return X.unmark(i); left++; const d = dist(e, X.me); near = Math.min(near, d); X.mark(i, e.x, 2.7, e.z, '#ff3d5a', 0.7); }); M.mates.forEach((e, i) => { if (!e.out) X.mark(8 + i, e.x, 2.5, e.z, '#ff8a2a', 0.45); else X.unmark(8 + i); }); M.got = M.foes.length - left; if (!left) return true; if (near > 380 && st.wreck.mode !== 'wait') { M.lost += dt; if (M.lost > 14) return 'Il a disparu dans la circulation.'; } else M.lost = 0; },
+    gps: (X, M) => { let b = null, bd = 1e9; for (const e of M.foes) if (!e.out) { const d = dist(e, X.me); if (d < bd) { bd = d; b = e; } } return b; },
+    bits(X, M, st, out) { const l = M.foes.filter(e => !e.out).sort((a, b) => dist(a, X.me) - dist(b, X.me)); if (!l.length) return; const hp = Math.max(0, Math.min(1, l[0].dm ? l[0].dm.hp : 1)), n = Math.ceil(hp * 8); out.push((M.foes.length > 1 ? M.got + '/' + M.foes.length + ' · ' : '') + X.km(dist(l[0], X.me)), 'cible ' + '▮'.repeat(n) + '▯'.repeat(8 - n)); },
+  },
+  // one of ours on its way, others who want to stop it
+  guard: {
+    enter(X, M, st) { const g = st.guard, me = X.me, P = X.pilots, p = P.spot(me, 14, 30, true), e = M.van = P.add(g.type || 'van', p, { mode: 'go', to: { x: M.T.x, z: M.T.z }, v: g.v || 11, col: g.col == null ? 0xe9e7df : g.col, armor: (g.armor || 3) * (1 + 0.25 * Math.min(4, M.ease || 0)) }); e.friend = true; e.foe = false; M.foes = []; M.waves = g.waves || 3; M.next = 7; X.bus.emit('race', { on: true }); },
+    leave(X) { X.bus.emit('race', { on: false }); },
+    tick(X, M, st, dt) { const g = st.guard, v = M.van, P = X.pilots; X.mark(0, v.x, 3.3, v.z, '#49c8ff', 0.8); if (v.out) return st.guardFail || 'Le fourgon est hors d’usage. Et ce qu’il y avait dedans aussi.'; M.foes.forEach((e, i) => { if (!e.out) X.mark(1 + i, e.x, 2.6, e.z, '#ff3d5a', 0.6); else X.unmark(1 + i); }); if ((v.d.there && dist(v, M.T) < 26) || dist(v, M.T) < 20) return true; if (v.d.mode === 'wait' && !v.d.there) v.d.mode = 'go';
+      const alive = M.foes.filter(e => !e.out).length; if (M.waves > 0 && alive < (g.max || 2) && (M.next -= dt) <= 0) { M.next = g.every || 11; M.waves--; const e = P.add('suv', P.spot(v, 50, 85), { mode: 'attack', target: v, v: 18, col: 0x101114, armor: 0.9 }); e.d.v = 18; M.foes.push(e); X.say(null, 'Un 4x4 arrive sur le fourgon. Pousse-le !', 2600, { quiet: true }); } if (dist(v, X.me) > 190) { M.lost += dt; if (M.lost > 10) return 'Tu as laissé le fourgon tout seul. Ils n’en demandaient pas tant.'; } else M.lost = 0; },
+    gps: (X, M) => M.van, bits(X, M, st, out) { const n = Math.ceil(Math.max(0, M.van.dm ? M.van.dm.hp : 1) * 8); out.push('fourgon ' + '▮'.repeat(n) + '▯'.repeat(8 - n), X.km(dist(M.van, M.T)) + ' avant l’arrivée'); },
+  },
+  hunted: {
+    noGoal: true, noGps: true, enter(X, M, st) { M.lv = Math.max(2, st.hunted - (M.ease | 0)); X.law.crime(M.lv, st.why || 'Toute la brigade est après toi.'); M.on = 0; },          // one star less at each new try
+    tick(X, M, st, dt) { if (X.law.on) { M.on += dt; if (M.on > lastOut(M)) X.law.clear('Ils lâchent l’affaire. Tu as été plus têtu qu’eux.'); } else if (M.on > 1) return true; else if (M.stepT > 3) X.law.crime(M.lv, ''); }, bits(X, M, st, out) { const o = X.law.objective(); if (o) out.push(o[0].split(' ')[0], o[1] + (X.law.hidden > 0.4 ? '' : ' · ou tiens ' + Math.max(0, Math.ceil(lastOut(M) - M.on)) + ' s')); },
+  },
+  // a car that waits somewhere: take it. The next steps (veh: 'steal') are done at its wheel
+  steal: {
+    enter(X, M, st) { X.drive.endJob(false); const p = M.T, e = X.vehicle(st.steal.type, p.x, p.z, p.a, st.steal.col); X.drive.lendAt(e); M.car = e; }, tick: (X, M) => X.drive.cur === M.car, bits(X, M, st, out) { out.push(X.km(dist(X.me, M.T)), X.foot.on ? (X.touch ? 'monte dedans' : 'F près de la portière') : 'gare-toi à côté'); },
+  },
+  rush: {
+    enter(X, M, st) { const r = st.rush, me = X.me, P = X.pilots, R = X.nav.route(me.x, me.z, M.T.x, M.T.z), sx = Math.sin(me.a), sz = Math.cos(me.a); M.riv = []; M.len0 = R.len; for (let i = 0; i < (r.n || 3); i++) { const l = [3.4, -3.4, 0, 3.4, -3.4][i], b = [1, 1, -7, -8, -8][i], x = me.x + sx * b + sz * l, z = me.z + sz * b - sx * l, ok = !X.world.hit(x, z, 1.4); const e = P.add(r.type || 'sport', ok ? { x, z, a: me.a } : P.spot(me, 12, 26), { mode: 'race', to: { x: M.T.x, z: M.T.z }, v: (r.v || 21) + X.diff.rival * 0.7 - i * 0.7 - 1.1 * Math.min(3, M.ease || 0), col: [0xd01c12, 0xe8a30c, 0x1257c8, 0xe9e9e5, 0x8fc31f][i], armor: 1.4 }); M.riv.push(e); } X.bus.emit('race', { on: true }); X.say(null, 'Trois, deux, un… Tous les coups sont permis.', 3000); },
+    leave(X) { X.bus.emit('race', { on: false }); },
+    tick(X, M, st) { const d = dist(X.me, M.T); let pos = 1; for (const [i, e] of M.riv.entries()) { if (e.out) { X.unmark(i); continue; } const q = dist(e, M.T); if (q < d) pos++; e.d.lead = Math.max(-0.24, Math.min(0.12, (q - d) / 170)); X.mark(i, e.x, 2.2, e.z, '#ff5fa2', 0.5); if (e.d.there && d > 20) return 'Il a passé la ligne avant toi. Valmont n’applaudit pas les deuxièmes.'; } M.pos = pos; return d < 15; },
+    bits(X, M, st, out) { out.push(X.km(dist(X.me, M.T)), 'position ' + (M.pos || 1) + '/' + (M.riv.filter(e => !e.out).length + 1)); },
+  },
+  fly: {
+    enter(X, M, st) { if (X.sky.mode !== 'heli') X.sky.lend(); M.gone = 0; }, gps: (X, M) => M.T,
+    tick(X, M, st, dt) { const S = X.sky; if (S.mode !== 'heli') { if (S.mode !== 'out') M.gone += dt; if (M.gone > 5) return 'L’hélicoptère est rentré sans toi. La surprise aussi.'; return; } M.gone = 0; return Math.hypot(S.x - M.T.x, S.z - M.T.z) < (st.fly.r || 34); }, bits(X, M, st, out) { out.push(X.km(Math.hypot(X.me.x - M.T.x, X.me.z - M.T.z)) + ' à vol d’oiseau'); },
+  },
+  drop: {
+    enter(X, M, st) { if (st.drop.tower && !X.sky.mode) X.sky.climb(false, true); M.air = X.sky.mode ? 1 : 0; }, gps: (X, M) => M.T,
+    tick(X, M, st, dt) { const S = X.sky; if (S.mode === 'fall' || S.mode === 'chute') M.air = 2; if (S.mode || M.air < 2) { if (!S.mode && M.stepT > 6) return 'Tu devais sauter, pas redescendre par l’escalier.'; return; } if (X.ui.modal) return; return Math.hypot(X.me.x - M.T.x, X.me.z - M.T.z) < (st.drop.r || 40) ? true : 'Posé trop loin : ils t’ont vu arriver à pied.'; }, bits(X, M, st, out) { out.push('cible à ' + X.km(Math.hypot(X.me.x - M.T.x, X.me.z - M.T.z)), 'pose-toi à moins de ' + (st.drop.r || 40) + ' m'); },
   },
   runner: {
     noGoal: true, noGps: true,
@@ -167,7 +212,7 @@ export const GOALS = {
     noGoal: true,
     enter(X, M, st) { const T = M.T, g = X.person(st.fight.who, T.x + Math.sin(T.a) * 5, T.z + Math.cos(T.a) * 5, T.a + Math.PI); M.foe = { g, hp: st.fight.hp, t: 2.2, wind: 0, stun: 0 }; M.hp = 4; X.bus.emit('fight', { on: true }); },
     leave(X) { X.bus.emit('fight', { on: false }); },
-    on(X, M, st, ev, d) { const f = M.foe; if (ev !== 'punch' || f.hp <= 0) return; if (Math.hypot(f.g.x - d.x, f.g.z - d.z) < 1.25) { f.hp--; f.stun = 0.7; f.wind = 0; f.g.punch = 0; d.handled = true; X.audio.play('hit'); const a = X.foot.a, nx = f.g.x + Math.sin(a) * 0.9, nz = f.g.z + Math.cos(a) * 0.9; if (!X.world.hit(nx, nz, 0.4)) { f.g.x = nx; f.g.z = nz; } } },
+    on(X, M, st, ev, d) { const f = M.foe; if (ev !== 'punch' || f.hp <= 0) return; if (Math.hypot(f.g.x - d.x, f.g.z - d.z) < 1.25) { const two = Math.random() < 0.18 * X.sk('force'); f.hp -= two ? 2 : 1; f.stun = two ? 1 : 0.7; if (two) { X.ui.shake(); X.say(null, 'Coup double !', 900, { quiet: true }); } f.wind = 0; f.g.punch = 0; d.handled = true; X.audio.play('hit'); const a = X.foot.a, nx = f.g.x + Math.sin(a) * 0.9, nz = f.g.z + Math.cos(a) * 0.9; if (!X.world.hit(nx, nz, 0.4)) { f.g.x = nx; f.g.z = nz; } } },
     tick(X, M, st, dt) {
       const f = M.foe, g = f.g, me = X.foot; if (!me.on) return; if (f.hp <= 0) { g.lie = Math.min(1, (g.lie || 0) + dt * 4); return g.lie >= 1; }
       const dx = me.x - g.x, dz = me.z - g.z, d = Math.hypot(dx, dz); g.a += wrap(Math.atan2(dx, dz) - g.a) * Math.min(1, dt * 8); g.y = X.world.kerb(g.x, g.z);
@@ -183,9 +228,11 @@ export const GOALS = {
 
 // ------------------------------------------------------------------ modifiers
 // active when their field is present on the step; tick returns a string to fail the mission
+// the speed not to fall under: a little lower at each new try
+const floorOf = (M, st) => st.minv - Math.min(2.5, (M.ease | 0) * 1.1);
 export const MODS = {
   maxv: { tick(X, M, st, dt) { if (X.foot.on) return; if (X.me.v > st.maxv + 0.6) { M.over += dt; if (M.over > 2.2) return st.maxvFail || 'Trop vite.'; } else M.over = Math.max(0, M.over - dt * 2); }, bits(X, M, st, out) { out.push('max ' + Math.round(st.maxv * 3.6) + ' km/h'); } },
-  minv: { tick(X, M, st, dt) { if (X.foot.on || dist(X.me, M.T) <= 14) return; if (X.me.v > st.minv + 2) M.armed = 1; if (M.armed && X.me.v < st.minv) { M.under += dt; if (M.under > 2.6) return st.minvFail || 'Trop lent.'; } else M.under = Math.max(0, M.under - dt * 2); }, bits(X, M, st, out) { out.push('min ' + Math.round(st.minv * 3.6) + ' km/h'); } },
+  minv: { tick(X, M, st, dt) { if (X.foot.on || dist(X.me, M.T) <= 14) return; const lo = floorOf(M, st); if (X.me.v > lo + 2) M.armed = 1; if (M.armed && X.me.v < lo) { M.under += dt; if (M.under > (st.minvT || 2.6) + (M.ease | 0)) return st.minvFail || 'Trop lent.'; } else M.under = Math.max(0, M.under - dt * 2); }, bits(X, M, st, out) { out.push('min ' + Math.round(floorOf(M, st) * 3.6) + ' km/h'); } },
   pax: {
     tick(X, M, st, dt) { if (X.foot.on) return; const r = X.ride, lean = r.prof && !r.prof.two ? Math.abs(r.lean) / 0.045 * 0.66 : Math.abs(r.lean);       /* in a car or a van what counts is how hard it corners */ M.pax = Math.max(0, M.pax + dt * (Math.max(0, lean - 0.4) * 3.2 + Math.max(0, Math.abs(r.pitch) - 0.03) * 16 + (r.wh > 0.2 || r.air ? 1.2 : 0) - 0.16) + (M.bang ? 0.5 : 0)); if (M.pax > 0.55 && !M.said) { M.said = 1; X.say(null, st.pax.warn, 2600); } if (M.pax < 0.3) M.said = 0; if (M.pax >= 1) return st.pax.fail; },
     bits(X, M, st, out) { const n = Math.round((1 - Math.min(1, M.pax)) * 5); out.push((st.pax.who || 'Passager') + ' ' + '▮'.repeat(n) + '▯'.repeat(5 - n)); },

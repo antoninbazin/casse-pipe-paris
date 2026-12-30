@@ -11,11 +11,11 @@ try {
   await boot(); let q = await centre('#go'); await p.touchscreen.tap(q.x, q.y); await nap(300); await p.fill('#pseudo', 'Anto'); q = await centre('#modalC .mbtn.go'); await p.touchscreen.tap(q.x, q.y); await nap(500);
   ok('the game runs on its own loop after two taps', await p.evaluate(() => !__cp2.game.modal && !document.getElementById('hud').hidden && __cp2.game.G.name === 'Anto'));
   const s0 = await p.evaluate(() => ({ x: __cp2.ride.x, z: __cp2.ride.z, a: __cp2.ride.a })), gas = await centre('#gas'), right = await centre('#dirR'), left = await centre('#dirL'), brk = await centre('#brk');
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }] }); await nap(2500);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }] }); await nap(1500);
   const s1 = await p.evaluate(() => ({ x: __cp2.ride.x, z: __cp2.ride.z, a: __cp2.ride.a, v: __cp2.ride.v }));
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }, { x: right.x, y: right.y, id: 2 }] }); await nap(1200);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }, { x: right.x, y: right.y, id: 2 }] }); await nap(800);
   const s2 = await p.evaluate(() => ({ a: __cp2.ride.a, lean: __cp2.ride.lean, steer: __cp2.ride.in.steer }));
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }, { x: left.x, y: left.y, id: 2 }] }); await nap(1500);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }, { x: left.x, y: left.y, id: 2 }] }); await nap(1300);          /* (all of it before the end of the street: there are lamp posts) */
   const s3 = await p.evaluate(() => ({ a: __cp2.ride.a, steer: __cp2.ride.in.steer }));
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: brk.x, y: brk.y, id: 3 }] }); await nap(2500); const s4 = await p.evaluate(() => ({ v: __cp2.ride.v, brk: __cp2.ride.in.brk })); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));

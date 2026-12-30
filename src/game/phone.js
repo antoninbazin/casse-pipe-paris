@@ -85,6 +85,7 @@ export function makePhone(X) {
       const far = (X.foot.on || X.drive.cur) && Math.hypot(X.bikeAt().x - X.me.x, X.bikeAt().z - X.me.z) > 25 && !X.foot.inside;
       btn(c, 'Me ramener ma moto ici · 25 €', () => { if (!far) return X.say('lele', 'Elle est à côté de toi, ta moto.', 2600); if (G.money < 25) return X.say('lele', 'Je ne me déplace pas pour moins de 25 €.', 2600); if (!X.drive.fetch()) return X.say(null, 'Pas la place de la poser ici.', 2400); G.money -= 25; X.save(); ui.close(); X.say('lele', 'Elle est là. Tu me dois un café.', 3200); });
       const cost = X.wear.cost(); btn(c, G.hp >= 100 ? 'Réparer ma moto sur place · elle est en parfait état' : 'Réparer ma moto sur place · ' + X.euro(cost + 40) + ' (dont 40 € de déplacement)', () => { const r = X.wear.repair(40); if (r === 'ok') return X.say('lele', 'Elle n’a rien, ta moto. Toi, je ne sais pas.', 2800); if (r === 'money') return X.say('lele', 'Il te manque de quoi me payer. Roule doucement jusqu’au garage.', 3200); ui.close(); X.say('lele', 'Comme neuve. Essaie de la garder plus d’une journée.', 3400); });
+      if (G.cars.length) btn(c, 'Amène-moi une de mes voitures…', () => X.progress.cars());
       btn(c, 'Quelle heure il est ?', () => X.say('lele', ({ day: 'Il fait jour, regarde dehors.', gold: 'Fin d’après-midi. L’heure où tout le monde rentre.', dusk: 'Le soir tombe. Allume ton phare.', night: 'Il fait nuit. Les gens normaux dorment.' })[X.E.sky.hour] + (X.E.sky.rain > 0.4 ? ' Et il pleut.' : ''), 3600));
     }
     btn(c, 'Fermer', ui.close, 'mbtn go'); }); };
