@@ -4,38 +4,36 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ell, lathe } from './shape.js';
-import { CARS, clamp, sm, outline, beltOf, planOf, layout, DECAL, decalAt, SW } from './carskin.js';
+import { CARS, clamp, sm, outline, beltOf, planOf, layout, DECAL, decalAt, SW, panesOf } from './carskin.js';
 export { CARS };
 
 // ---------- the shell ----------
 function shell(S, q) {
   const line = outline(S), L0 = S.L / 2, top = q ? z => { const e = Math.min(0.11, L0 - Math.abs(z)); return e < 0.02 ? line(z) : (line(z - e) + line(z - e / 2) * 1.5 + line(z) * 2 + line(z + e / 2) * 1.5 + line(z + e)) / 7; } : line /* (sheet metal has no corners: the outline is rounded over a hand's breadth) */, belt = beltOf(S), plan = planOf(S), L2 = S.L / 2, R = S.wr + 0.05, zs = new Set(), add = z => zs.add(Math.round(clamp(z, -L2, L2) * 1000) / 1000), Y = layout(S);
   for (const d of q ? [0, 0.03, 0.08, 0.17, 0.3, 0.46, 0.65] : [0, 0.05, 0.17, 0.42]) { add(L2 - d); add(-L2 + d); } for (const z of S.ax) for (let k = 0; k <= (q ? 14 : 8); k++) add(z + R * 1.001 * Math.cos(k / (q ? 14 : 8) * Math.PI)); for (const p of [...S.hood, S.hdr, ...S.roof, S.rh, S.deck, ...S.tail]) if (p) { add(p[0]); if (q) { add(p[0] + 0.05); add(p[0] - 0.05); add(p[0] + 0.11); add(p[0] - 0.11); } } for (let z = -L2; z < L2; z += q ? 0.17 : 0.6) add(z);
-  const Z = [...zs].sort((a, b) => b - a).filter((z, i, a) => !i || a[i - 1] - z > (q ? 0.03 : 0.06) || i === a.length - 1), rows = [];
+  const panes = panesOf(S), must = new Set(panes.flatMap(p => [p.z0, p.z1]).map(z => Math.round(z * 1000) / 1000)), gap = q ? 0.03 : 0.06; for (const z of must) zs.add(z);
+  const Z = [...zs].sort((a, b) => b - a).filter((z, i, a) => !i || i === a.length - 1 || must.has(z) || (a[i - 1] - z > gap && ![...must].some(m => Math.abs(m - z) < gap))), rows = [];
   for (const z of Z) {
     const w = plan(z), dz = L2 - Math.abs(z), T = top(z), b = Math.min(belt(z), T - 0.03), nose = Math.max(0, 1 - dz / 0.24); let yb = S.gc + 0.1 * nose * nose; for (const a of S.ax) if (Math.abs(z - a) < R) yb = Math.max(yb, S.wr + Math.sqrt(R * R - (z - a) ** 2)); yb = Math.min(yb, b - 0.1); const gh = T - b, k = sm(clamp((gh - 0.05) / 0.22, 0, 1)), h = b - yb, r = Math.min(S.W / 2 * S.rw, w * 0.95), ro = S.rw > 0.85 ? 0.07 : 0.1, m = (a, c) => a + (c - a) * k;
     rows.push([[w * 0.94, yb], [w * 0.985, yb + h * 0.16], [w, yb + h * 0.5], [w * 0.988, yb + h * 0.84], [w * 0.955, b], [m(w * 0.9, w * 0.93), m(b + gh * 0.45, b + 0.02)], [m(w * 0.8, (w * 0.93 + r) / 2 + 0.014), m(b + gh * 0.72, b + gh * 0.5)], [m(w * 0.62, r), m(b + gh * 0.88, T - Math.min(ro, gh * 0.3))], [m(w * 0.42, r * 0.93), m(b + gh * 0.955, T - 0.026)], [m(w * 0.2, r * 0.6), T - 0.004], [0, T]].map(p => [p[0], p[1], z]));
   }
   // between the eleven points of a section, a curve
   if (q) for (let i = 0; i < rows.length; i++) { const r = rows[i], o = []; for (let j = 0; j + 1 < r.length; j++) { const a = r[Math.max(0, j - 1)], b = r[j], c = r[j + 1], d = j + 2 < r.length ? r[j + 2] : [-r[r.length - 2][0], r[r.length - 2][1], b[2]], f = (k, t) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t); o.push(b); for (const t of j === 4 ? [] : [0.5]) o.push([f(0, t), f(1, t), b[2]]); } o.push(r[r.length - 1]); rows[i] = o; }
-  const P = [], J = [], v = (p, s) => [p[0] * s, p[1], p[2]], tri = (a, b, c, j) => { P.push(...a, ...b, ...c); J.push(j); }, quad = (a, b, c, d, j) => { tri(a, b, c, j); tri(a, c, d, j); };
-  for (const s of [1, -1]) for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++) { const a = v(rows[i][j], s), b = v(rows[i][j + 1], s), c = v(rows[i + 1][j + 1], s), d = v(rows[i + 1][j], s); if (s > 0) quad(a, d, c, b, j); else quad(a, b, c, d, j); }
+  const P = [], J = [], E = []; let end = 0; const v = (p, s) => [p[0] * s, p[1], p[2]], tri = (a, b, c, j) => { P.push(...a, ...b, ...c); J.push(j); E.push(end); }, quad = (a, b, c, d, j) => { tri(a, b, c, j); tri(a, c, d, j); };
+  for (const s of [1, -1]) for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++) { const dt = Math.abs(top(Z[i]) - top(Z[i + 1])); end = dt / Math.hypot(dt, Z[i] - Z[i + 1]) > 0.5 ? 1 : 0; const a = v(rows[i][j], s), b = v(rows[i][j + 1], s), c = v(rows[i + 1][j + 1], s), d = v(rows[i + 1][j], s); if (s > 0) quad(a, d, c, b, j); else quad(a, b, c, d, j); }
   for (const [i, f] of [[0, 1], [rows.length - 1, -1]]) for (let j = 0; j + 1 < rows[i].length; j++) { const a = v(rows[i][j], 1), b = v(rows[i][j + 1], 1), c = v(rows[i][j + 1], -1), d = v(rows[i][j], -1); if (f > 0) quad(a, b, c, d, -1); else quad(a, d, c, b, -1); }
-  const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); let g = toCreasedNormals(g0, q ? 0.8 : 0.7);
-  return glaze(S, Y, g, J, q ? 8 : 4, q ? 13 : 7);
+  const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); let g = toCreasedNormals(g0, q ? 1.15 : 0.9);
+  return glaze(S, Y, g, J, E, panes, q ? 8 : 4, q ? 13 : 7);
 }
-/* The skin of the shell. Around the cabin the picture is chosen by the place on the section (flank below the gutter, top above it), not face by face, and
-   the windscreen and the rear window are cut out of the mesh along the very line where their picture is painted: the edge of the glass is one clean line. */
-function glaze(S, Y, g, J, jBelt, jRoof) {
-  const pos = g.attributes.position.array, nor = g.attributes.normal.array, W2 = S.W / 2, hw = W2 * S.rw, cowl = S.hood[S.hood.length - 1], plan = planOf(S), P = [], N = [], U = [], panes = [], steep = (a, b) => Math.abs(a[1] - b[1]) / Math.hypot(a[0] - b[0], a[1] - b[1]);
-  // a pane: between two heights of z, with its half-width along z ('top') or along y ('front', 'rear')
-  const pane = (z0, z1, k, ax, a, b) => panes.push({ z0, z1, k, w: (y, z) => { const v = ax ? y : z; return a[1] + (b[1] - a[1]) * (v - a[0]) / (b[0] - a[0]); } });
-  if (S.hdr) { const h = S.hdr; if (cowl[0] - h[0] < 0.75 && steep(cowl, h) > 0.7) pane(h[0], cowl[0], 'front', 1, [cowl[1] - 0.02, W2 * 0.92], [h[1] + 0.02, hw * 0.97]); else pane(h[0], cowl[0], 'top', 0, [cowl[0], plan(cowl[0]) * 0.886], [h[0] + 0.05, hw * 0.958]); }
-  if (S.rh && !S.box) { const h = S.rh, d = S.deck; if (!(S.tail.length > 1 && S.hdr) && steep(h, d) > 0.6) pane(d[0], h[0], 'rear', 1, [d[1], W2 * 0.86], [h[1] - 0.03, hw * 0.95]); else pane(d[0], h[0], 'top', 0, [d[0] + 0.02, plan(d[0]) * 0.87], [h[0] - 0.03, hw * 0.91]); }
+/* The skin of the shell. Which of the four pictures a face reads is decided by its place on the car (flank below the belt, nose and tail where the outline
+   falls steeply, top elsewhere), never face by face, or the border between two pictures would be a saw. The windscreen and the rear window are cut out of the
+   mesh along the line where they are painted. */
+function glaze(S, Y, g, J, E, panes, jBelt, jRoof) {
+  const pos = g.attributes.position.array, nor = g.attributes.normal.array, cowl = S.hood[S.hood.length - 1], P = [], N = [], U = [];
   const cab = S.hdr && S.rh ? [S.box ? S.rh[0] : S.deck[0], cowl[0]] : null, put = (vs, k) => { for (let i = 1; i + 1 < vs.length; i++) for (const o of [vs[0], vs[i], vs[i + 1]]) { const q = k === 'side' ? Y.side(o[2], o[1]) : k === 'top' ? Y.top(o[2], o[0]) : k === 'front' ? Y.front(o[0], o[1]) : Y.rear(o[0], o[1]), l = Math.hypot(o[3], o[4], o[5]) || 1; P.push(o[0], o[1], o[2]); N.push(o[3] / l, o[4] / l, o[5] / l); U.push(q[0], 1 - q[1]); } };
   for (let t = 0; t < J.length; t++) { const vs = [0, 1, 2].map(k => { const i = t * 9 + k * 3; return [pos[i], pos[i + 1], pos[i + 2], nor[i], nor[i + 1], nor[i + 2]]; }), z = (vs[0][2] + vs[1][2] + vs[2][2]) / 3, j = J[t];
-    if (!cab || j < jBelt || z < cab[0] || z > cab[1]) { put(vs, faceOf(S, vs)); continue; }
-    const out = j < jRoof ? 'side' : 'top', p = panes.find(q => z > q.z0 && z < q.z1); if (!p) { put(vs, out); continue; }
+    if (j < 0) { put(vs, z > 0 ? 'front' : 'rear'); continue; } const p = panes.find(q => z > q.z0 && z < q.z1), y = (vs[0][1] + vs[1][1] + vs[2][1]) / 3, inCab = cab && z > cab[0] && z < cab[1], out = j < jBelt || (inCab && j < jRoof) ? 'side' : !E[t] ? 'top' : z > 0 ? 'front' : 'rear';
+    if (!p || (j < jBelt && (p.k === 'top' || y < p.a[0]))) { put(vs, out); continue; }
     const d = vs.map(o => p.w(o[1], o[2]) - Math.abs(o[0])), A = [], B = []; for (let k = 0; k < 3; k++) { const a = vs[k], b = vs[(k + 1) % 3], da = d[k], db = d[(k + 1) % 3]; (da >= 0 ? A : B).push(a); if (da * db < 0) { const u = da / (da - db), m = a.map((v, i) => v + (b[i] - v) * u); A.push(m); B.push(m); } }
     if (A.length > 2) put(A, p.k); if (B.length > 2) put(B, out); }
   const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); o.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return o;
@@ -56,7 +54,7 @@ export function buildCar(S, VM, q = 1, skin = 0) {
   if (S.box) { const [z0, z1, y0, y1] = S.box; parts.push(planar(S, Y, new THREE.BoxGeometry(S.W, y1 - y0, z0 - z1).translate(0, (y0 + y1) / 2, (z0 + z1) / 2))); }
   // mirrors, rails, wipers, wing, seats
   const mz = (S.hdr ? cowl[0] - 0.24 : cowl[0] - 0.02), my = belt(mz) + 0.08, big = S.L > 5.6; for (const s of [-1, 1]) { if (big) { bx(0.06, 0.42, 0.16, s * (W2 + 0.16), my + 0.45, L2 - 0.25, 'trim'); bx(0.2, 0.03, 0.03, s * (W2 + 0.05), my + 0.66, L2 - 0.27, 'trim'); } else { parts.push(plain(Y, ell(0.1, 0.062, 0.07, q ? 8 : 6).translate(s * (plan0(S, mz) + 0.12), my, mz), S.livery === 'bus' ? 'trim' : 'paint')); bx(0.12, 0.02, 0.04, s * (plan0(S, mz) + 0.04), my - 0.04, mz, 'trim'); } }
-  if (S.rails) for (const s of [-1, 1]) { const z0 = S.hdr[0] - 0.15, z1 = S.rh[0] + 0.12; bx(0.03, 0.03, z0 - z1, s * (W2 * S.rw - 0.08), S.H + 0.03, (z0 + z1) / 2, 'chrome'); }
+  if (S.rails) for (const s of [-1, 1]) { const z0 = S.hdr[0] - 0.15, z1 = S.rh[0] + 0.12; const T = outline(S), n = 5; for (let i = 0; i < n; i++) { const a = z0 + (z1 - z0) * i / n, b = z0 + (z1 - z0) * (i + 1) / n, ya = T(a), yb = T(b), x = s * (W2 * S.rw - 0.06); bx(0.032, 0.03, Math.hypot(a - b, ya - yb) + 0.01, x, (ya + yb) / 2 + 0.012, (a + b) / 2, 'chrome', Math.atan2(yb - ya, a - b)); if (i % 2 === 0) bx(0.034, 0.1, 0.09, x, (ya + yb) / 2 - 0.03, (a + b) / 2, 'trim'); } }
   if (S.wing) { bx(S.W * 0.8, 0.03, 0.26, 0, S.wing[1], S.wing[0], 'trim', 0.1); for (const s of [-1, 1]) bx(0.03, S.wing[1] - 0.86, 0.1, s * W2 * 0.55, (S.wing[1] + 0.86) / 2, S.wing[0] + 0.04, 'trim'); }
   if (S.open) { const [z0, z1] = S.open, fr = new THREE.PlaneGeometry(S.W * 0.74, 0.44).rotateX(-0.95).translate(0, 1.0, z0 + 0.0); parts.push(plain(Y, fr, 'glass'), plain(Y, fr.clone().scale(1, 1, 1).toNonIndexed(), 'glass')); { const p = parts[parts.length - 1].attributes, n = p.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); const a = p.position.array; for (let i = 0; i < a.length; i += 9) for (let k = 0; k < 3; k++) { const t = a[i + 3 + k]; a[i + 3 + k] = a[i + 6 + k]; a[i + 6 + k] = t; } } bx(S.W * 0.76, 0.03, 0.035, 0, 1.18, z0 - 0.26, 'trim'); for (const s of [-1, 1]) { bx(0.46, 0.4, 0.13, s * 0.36, 0.86, z1 + 0.16, 'seat', -0.18); bx(0.26, 0.17, 0.1, s * 0.36, 1.12, z1 + 0.1, 'seat', -0.18); } }
   if (DECAL[S.livery]) { const [, , , z, y, w, hh] = DECAL[S.livery], [u, t, uw, uh] = decalAt(S); for (const s of [-1, 1]) { const x = s * ((S.box ? S.W / 2 : plan0(S, z)) * (S.livery === 'ambul' || S.livery === 'poste' ? 0.965 : S.livery === 'bus' ? 0.985 : 1) + 0.012), q2 = new THREE.PlaneGeometry(w, hh).rotateY(s * Math.PI / 2).translate(x, y, z), a = q2.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u + a.getX(i) * uw, 1 - t - (1 - a.getY(i)) * uh); parts.push(q2.toNonIndexed()); } }
