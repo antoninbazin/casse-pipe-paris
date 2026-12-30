@@ -88,7 +88,7 @@ export function makeAudio(opt = {}) {
     wind(k) { wind = k ? 1 : 0; },
     frame(s) {
       if (!ac) return; const t = ac.currentTime, set = (p, v, k = 0.08) => p.setTargetAtTime(v, t, k); lis.x = s.x; lis.z = s.z;
-      const car = s.kind === 'car' || s.kind === 'van', span = car ? 11 : 9, real = s.rpm !== undefined, gear = real ? s.gear || 0 : Math.min(5, Math.floor(s.v / span)), rpm = real ? Math.min(1.05, s.rpm) : (s.v - gear * span) / span, f = (real ? 40 + rpm * 104 + gear * 2 + s.thr * 5 : 44 + rpm * 60 + gear * 7 + s.thr * 5) * (car ? 0.72 : s.kind === 'moto' ? 1.25 : 1), quiet = s.kind === 'velo' ? 0 : car ? 0.8 : 1;
+      const car = s.kind === 'car' || s.kind === 'sport' || s.kind === 'van', span = car ? 11 : 9, real = s.rpm !== undefined, gear = real ? s.gear || 0 : Math.min(5, Math.floor(s.v / span)), rpm = real ? Math.min(1.05, s.rpm) : (s.v - gear * span) / span, f = (real ? 40 + rpm * 104 + gear * 2 + s.thr * 5 : 44 + rpm * 60 + gear * 7 + s.thr * 5) * (car ? 0.72 : s.kind === 'moto' ? 1.25 : 1), quiet = s.kind === 'velo' ? 0 : car ? 0.8 : 1;
       set(eng.o1.frequency, f, 0.05); set(eng.o2.frequency, f * 1.012 + 0.6, 0.05); set(eng.sub.frequency, f / 2, 0.05); set(eng.lp.frequency, 260 + rpm * 600 + s.thr * 900, 0.07); set(eng.rough.gain, 0.2 + s.thr * 0.6);
       set(eng.g.gain, s.inside ? 0 : s.riding ? (0.05 + s.thr * 0.075 + rpm * 0.018 + (s.flare || 0) * 0.09) * quiet : 0.03 / (1 + (s.far || 0) * 0.3), 0.04);          // (flare: the bark of a blip)
       const w = s.riding ? Math.min(1, s.v / 34) : 0; set(layer.wind.gain, w * w * 0.16 * wind);          /* the wind in the helmet: off unless the player asks for it in the options */ set(layer.windF.frequency, 380 + w * 900, 0.2);

@@ -19,6 +19,8 @@ export function makeWorld(D, solid, blocks, segs) {
   const lim = D.R + 18;
   return {
     lim,
+    // one more obstacle: the outline [[x, z], …] of something standing on the pavement
+    block(r) { const s = { r, x0: Math.min(...r.map(p => p[0])), x1: Math.max(...r.map(p => p[0])), z0: Math.min(...r.map(p => p[1])), z1: Math.max(...r.map(p => p[1])) }; for (let i = Math.floor(s.x0 / CELL); i <= Math.floor(s.x1 / CELL); i++) for (let j = Math.floor(s.z0 / CELL); j <= Math.floor(s.z1 / CELL); j++) push(grid, key(i, j), s); },
     // Ramps to jump from: { x, z (the low end, centred), a (which way it climbs), len, rise (length of the slope), wid, h }.
     // ramp(x, z) is the height of the deck above the street at that point.
     ramps: [],
@@ -55,6 +57,7 @@ export function makeWorld(D, solid, blocks, segs) {
 export const PROFILE = {
   bike: { acc: 7.2, top: 50, grip: 7.4, yaw: 1.25, rad: 0.5, nose: 0, two: true, back: 1.2, roll: 3, gears: 6, wheelie: 1 },
   car: { acc: 5.0, top: 46, grip: 6.0, yaw: 0.8, rad: 0.92, nose: 1.3, two: false, back: 3, gears: 5 },
+  sport: { acc: 9.6, top: 74, grip: 8.4, yaw: 0.86, rad: 0.95, nose: 1.3, two: false, back: 3, gears: 6 },
   van: { acc: 3.8, top: 38, grip: 5.2, yaw: 0.64, rad: 1.0, nose: 1.7, two: false, back: 2.6, gears: 5 },
   moto: { acc: 6.4, top: 46, grip: 7.2, yaw: 1.2, rad: 0.5, nose: 0, two: true, back: 1.2, roll: 3, gears: 5, wheelie: 1 },
   velo: { acc: 2.6, top: 9.5, grip: 8, yaw: 1.5, rad: 0.4, nose: 0, two: true, back: 1, roll: 3.4, gears: 1 },

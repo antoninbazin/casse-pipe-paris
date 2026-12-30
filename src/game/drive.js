@@ -3,10 +3,10 @@
 // A theft makes the player wanted for a while: patrols keep coming until they are lost long enough, or until the fine.
 import { PROFILE } from '../engine/ride.js';
 
-const KIND = { city: 'car', hatch: 'car', saloon: 'car', estate: 'car', suv: 'car', coupe: 'car', kangoo: 'car', taxi: 'car', van: 'van', moto: 'moto', velo: 'velo' , motoP: 'moto', scootP: 'moto', scoot: 'moto', scootL: 'moto', motoS: 'moto', motoT: 'moto', motoC: 'moto' };
-const RIDDEN = { motoP: 'moto', scootP: 'scoot', moto: 'moto', scoot: 'scoot' }, EMPTY = { moto: 'motoP', scoot: 'scootP' };          // a two-wheeler with somebody on it / left at the kerb
+const KIND = { city: 'car', hatch: 'car', saloon: 'car', estate: 'car', suv: 'car', coupe: 'car', kangoo: 'car', taxi: 'car', van: 'van', sport: 'sport', cabrio: 'car', retro: 'car', micro: 'car', ev: 'car', limo: 'car', pickup: 'car', poste: 'car', ambul: 'van', moto: 'moto', velo: 'velo' , motoP: 'moto', scootP: 'moto', scoot: 'moto', scootL: 'moto', motoS: 'moto', motoT: 'moto', motoC: 'moto', motoA: 'moto', motoF: 'moto', motoM: 'moto', motoG: 'moto', motoV: 'moto', motoAP: 'moto' };
+const RIDDEN = { motoP: 'moto', scootP: 'scoot', moto: 'moto', scoot: 'scoot', motoAP: 'motoA', motoA: 'motoA', motoF: 'motoF', motoM: 'motoM', motoG: 'motoG', motoS: 'motoS', motoT: 'motoT', motoC: 'motoC' }, EMPTY = { moto: 'motoP', scoot: 'scootP', motoA: 'motoAP' };          // a two-wheeler with somebody on it / left at the kerb
 // what each kind is called on screen, and the fine when caught with it
-export const WORDS = { car: ['la voiture', 'cette voiture', 250], van: ['la camionnette', 'cette camionnette', 250], moto: ['le deux-roues', 'ce deux-roues', 150], scoot: ['le scooter', 'ce scooter', 150], velo: ['le vélo', 'ce vélo', 60] };
+export const WORDS = { car: ['la voiture', 'cette voiture', 250], sport: ['la supercar', 'cette supercar', 600], van: ['la camionnette', 'cette camionnette', 250], moto: ['le deux-roues', 'ce deux-roues', 150], scoot: ['le scooter', 'ce scooter', 150], velo: ['le vélo', 'ce vélo', 60] };
 const WANTED = 150;                                                        // seconds of police attention after a theft
 
 export function makeDrive(X) {
