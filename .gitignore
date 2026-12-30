@@ -3,6 +3,7 @@ node_modules/
 dist/
 public/app.js
 public/paris.bin
+public/paris.json
 public/audio-test.js
 public/audio-test.html
 # map data: only data/paris-wide.json.gz is kept (what build-data.js reads). The raw tiles are downloaded again when the map grows.
