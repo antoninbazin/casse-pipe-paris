@@ -60,7 +60,7 @@ out.push(...await p.evaluate(() => {
   ok('twenty rare machines parked on pavements, clear of the walls', L.length === 20 && L.every(r => W.kerb(r.x, r.z) > 0.02 && !W.hit(r.x, r.z, 0.9)), L.length + ' placed');
   ok('each near its address, all apart, most of them far from the Étoile', L.every(r => Math.hypot(r.x - r.b.street[0], r.z - r.b.street[1]) < 175) && Math.min(...L.flatMap((a, i) => L.slice(i + 1).map(q => d2(a, q)))) > 60 && FARS >= 14, 'nearest pair ' + Math.round(Math.min(...L.flatMap((a, i) => L.slice(i + 1).map(q => d2(a, q))))) + ' m, ' + FARS + ' beyond the first quarter');
   const r1 = L[0], kids = () => c.scene.children.length; S.x = r1.x + 30; S.z = r1.z; S.v = 0; if (F.on) { F.x = S.x + 1; F.z = S.z; g.toggleFoot(); } tick(15); const k1 = kids();
-  ok('one is drawn when the player comes near', !!r1.mesh && r1.mesh.group.parent === c.scene && Math.abs(r1.mesh.group.position.x - r1.x) < 0.01, L.filter(r => r.mesh).length + ' drawn');
+  ok('one is drawn when the player comes near', !!r1.mesh && r1.mesh.mesh.parent === c.scene && Math.abs(r1.mesh.a.iA[0] - r1.x) < 0.01, L.filter(r => r.mesh).length + ' drawn');
   S.x = r1.x + 30; tick(3); ok('in the saddle, nothing is offered', !RA.offer() && !/Voler «/.test(chips()));
   g.toggleFoot(); F.x = r1.x + 1.6; F.z = r1.z + 0.6; F.v = 0; tick(3); ok('on foot beside it: « Voler … »', new RegExp('Voler « ' + r1.b.name + ' »').test(chips()), chips());
   g.start('c1_qg'); tick(2); const inM = RA.offer(); g.fail('test'); if (g.modal) T.go(); tick(2); ok('not during a mission', !inM && !!RA.offer());

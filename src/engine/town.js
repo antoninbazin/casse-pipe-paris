@@ -31,7 +31,8 @@ export function makeTown(scene, WK, M, opt = {}) {
     cells, tiles,
     /* (x, z): where the camera is; called several times a second. The nearest and most needed pieces are asked for first; each worker has two
        orders at most in hand, so that a change of direction is taken into account at once. */
-    update(x, z, k = 1) {
+    update(x, z, k) {
+      k = k || 1;
       here.x = x; here.z = z; if (!known) return;
       const want = []; for (const t of tiles.values()) { const d = distTo(t.x, t.z, CS * TS / 2, x, z); if (t.mesh && d > GONE * k) { free(t.mesh); t.mesh = null; t.index = null; } else if (!t.mesh && !t.ask && d < SEE * k) want.push([d < 300 ? d - 500 : d + 60, t, 0]); }
       for (const c of cells.values()) { const d = distTo(c.x, c.z, CS / 2, x, z); if (d > FAR) { if (c.lvl) { drop(c); sift(c.tile); } c.ask = 0; continue; } const w = d < HERO || (c.lvl === 2 && d < HERO + 45) ? 2 : d < NEAR || c.lvl ? 1 : 0; if (w && c.lvl !== w && c.ask !== w) want.push([d + (c.lvl ? (w === 1 ? 420 : 40) : 0), c, w]); }

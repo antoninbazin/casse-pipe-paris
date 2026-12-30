@@ -151,7 +151,7 @@ export function makeTraffic(D, world, scene, segs, opt = {}) {
   let first = true, tick = 0, law = null; const extras = [], hard = [], guests = [], peersB = [], fixed = [], ev = [];                       // mission actors (escort, rival, patrol car...) drawn with the same models
 
   return {
-    veh, peds, slots, extras, hard, light: lightOf, stops, guests, peersB, fixed, ev, types: TYPES,
+    fleet, veh, peds, slots, extras, hard, light: lightOf, stops, guests, peersB, fixed, ev, types: TYPES,
     // night: 0..1, headlamps and tail lamps shine harder in the dark
 get drawn() { return tally; }, set siren(v) { law = v; },
     // nearest contact with a vehicle, a parked car or a pedestrian: { nx, nz, kind, o }, the normal points towards (x, z)

@@ -1,6 +1,6 @@
 # Casse-Pipe Paris
 
-Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateur et téléphone) : une carrière, des petits boulots, des chronos, et un salon pour rouler à plusieurs.
+Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateur et téléphone) : une carrière, une ville ouverte (métiers, affaires à acheter, avis de recherche, hélicoptère, parachute), des chronos, et un salon pour rouler à plusieurs.
 
 - En ligne : https://casse-pipe-paris.netlify.app/v2/ (la toute première version du jeu est à la racine du site)
 - Quel commit est en ligne : https://casse-pipe-paris.netlify.app/version.json
@@ -11,7 +11,7 @@ Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateu
 | Dossier | Contenu |
 | --- | --- |
 | `src/` | Le jeu : `engine/` (ville, moto, trafic, GPS), `game/` (missions, écrans, salon), `content/` (histoire, lieux, activités), `audio/`, `net/`, `core/` |
-| `public/` | La page, les icônes, les textures (`tex/*.webp`), le mobilier photographié (`props.glb`). `app.js` et `paris.bin` y sont fabriqués par le build et ne sont pas suivis |
+| `public/` | La page, les icônes, les textures (`tex/*.webp`), le mobilier photographié (`props.glb`), les personnages (`people/`). `app.js`, `worker.js` et `paris.bin` y sont fabriqués par le build et ne sont pas suivis |
 | `data/paris-wide.json.gz` | La carte d'OpenStreetMap dont `tools/build-data.js` tire `public/paris.bin` |
 | `tools/` | Fabrication de la carte, assemblage du site, mise en ligne |
 | `test/` | Les tests (Chrome sans écran) |
@@ -22,7 +22,7 @@ Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateu
 
 ```sh
 npm ci
-sh build.sh         # public/paris.bin (la carte) puis public/app.js (le jeu)
+sh build.sh         # public/paris.bin (la carte), public/app.js (le jeu), public/worker.js (les ateliers)
 sh tools/site.sh    # dist/ : ce qui est publié (v1 à la racine, le jeu dans v2/)
 ```
 
@@ -30,7 +30,7 @@ Pour essayer en local : `node test/serve.mjs public 8080`, puis http://127.0.0.1
 
 ## Tester
 
-Un test = `node test/<nom>.mjs` (par exemple `bigmap`, `interface`, `career`, `grand`, `moves`, `garage`, `feel`, `retry`, `street`, `touch`, `save`, `coop`) ; le son : `sh test/audio.sh`.
+Un test = `node test/<nom>.mjs` (par exemple `bigmap`, `interface`, `career`, `grand`, `moves`, `garage`, `feel`, `retry`, `street`, `gta`, `touch`, `save`, `coop`) ; le son : `sh test/audio.sh`.
 `test/bot.mjs` est le joueur automatique partagé par les tests qui jouent des missions jusqu'au bout.
 Ils pilotent Chrome sans écran avec Playwright ; son chemin est en tête de chaque fichier (`/opt/npm-tools/node_modules/playwright/index.mjs`), à adapter à la machine.
 
@@ -52,4 +52,4 @@ Télécharger d'autres tuiles d'OpenStreetMap dans `data/osm2/`, puis `node tool
 
 ## Crédits
 
-Carte © les contributeurs d'OpenStreetMap (licence ODbL). Sols, écorce et mobilier de rue : Poly Haven ; feuillage : ambientCG (domaine public, CC0). Moteur 3D : three.js (licence MIT). Aucune licence n'a été choisie pour le code du jeu lui-même.
+Carte © les contributeurs d'OpenStreetMap (licence ODbL). Sols, écorce et mobilier de rue : Poly Haven ; feuillage : ambientCG (domaine public, CC0). Passants et pilotes : tirés des ressources de base de MakeHuman (CC0), retouchées (`tools/people/`). Moteur 3D : three.js (licence MIT). Aucune licence n'a été choisie pour le code du jeu lui-même.

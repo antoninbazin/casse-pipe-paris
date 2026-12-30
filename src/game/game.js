@@ -180,7 +180,7 @@ export function makeGame(E) {
         const o = roam.offer(!!M && goalOf(M.st) === 'canvass'), t = !foot.sit && !nearBike() && drive.target();
         const lent = t && t.e && t.e.job, tj = !lent && nearBike() ? drive.target() : null, lent2 = tj && tj.e && tj.e.job ? tj : null;
         if (foot.sit) add('F', 'Se lever', footKey); else if (lent || lent2) add('F', 'Remonter ' + onIn((lent ? t : lent2).kind), footKey, true); else if (nearBike()) add('F', 'Monter sur ta moto', footKey, !o); else if (t) add('F', (t.e ? 'Reprendre ' + WORDS[t.kind][0] : 'Voler ' + WORDS[t.kind][1]), footKey);
-        const o2 = !card && !foot.sit ? rares.offer() || moves.offer() || sky.offer() || biz.offer() || street.offer() : null, chat = o && o.id === 'talk' && !(M && goalOf(M.st) === 'canvass');          // a rare machine to take, a metro entrance: before a chat with a passer-by (there is always one on a pavement)
+        const o2 = !card && !foot.sit ? rares.offer() || moves.offer() || street.offer() || sky.offer() || biz.offer() : null, chat = o && o.id === 'talk' && !(M && goalOf(M.st) === 'canvass');          // a rare machine to take, a metro entrance: before a chat with a passer-by (there is always one on a pavement)
         if (o && !card && !(chat && o2)) { add('Entrée', o.label, o.fn, true); enterFn = o.fn; }
         else if (o2) { add('Entrée', o2.label, o2.fn, true); enterFn = o2.fn; }          // a rare machine to take, a metro entrance
         gear.chips(add);
@@ -192,7 +192,7 @@ export function makeGame(E) {
     const vf = !!(M && M.st.photo && foot.on && M.view) && riding && !ui.modal; $('vf').hidden = !vf; $('vf').className = M && M.aim ? 'ok' : '';
     // buttons that change with the situation
     set('hornB', foot.on ? (foot.slow ? 'COURIR' : 'AU PAS') : 'KLAXON'); set('gas', foot.on ? 'AVANCER' : 'GAZ'); set('brk', foot.on ? 'RECULER' : 'FREIN');
-    $('punchB').hidden = !foot.on || inside || !!foot.sit; $('forme').hidden = !foot.on || inside; if (foot.on) $('formeB').style.width = Math.round(G.forme) + '%';
+    $('punchB').hidden = !foot.on || inside || !!foot.sit || !!sky.mode; $('hornB').hidden = !!sky.mode; $('forme').hidden = !foot.on || inside; if (foot.on) $('formeB').style.width = Math.round(G.forme) + '%';
     if ((mmT -= dt) <= 0 && riding && !inside) { mmT = 0.1; const dots = []; roam.dots(dots); biz.dots(dots); sky.dots(dots); jobs.dots(dots); law.dots(dots); spots.dots(dots); moves.dots(dots); rares.dots(dots); street.dots(dots); if (phone.pin) dots.push({ x: phone.pin.x, z: phone.pin.z, col: '#ff5fa2', r: 5 }); for (const e of drive.left) dots.push({ x: e.x, z: e.z, col: '#ff8a2a', r: 3.5, near: true });
       if (M) { if (missions.goal.visible) dots.push({ x: M.T.x, z: M.T.z, col: '#ffd24a', r: 6 }); for (const e of X.actors) dots.push({ x: e.x, z: e.z, col: '#ff5fa2', r: 4 }); if (M.tg) dots.push({ x: M.tg.x, z: M.tg.z, col: '#ff8a2a', r: 5 }); if (M.run) dots.push({ x: M.run.g.x, z: M.run.g.z, col: '#ff5fa2', r: 4 }); if (M.items) for (const it of M.items) if (it) dots.push({ x: it[0], z: it[1], col: '#fff', r: 3.5 }); }
       else for (const o of missions.offers) dots.push({ x: o.p.x, z: o.p.z, col: missions.KIND_COL[o.kind], r: 5 });

@@ -28,7 +28,7 @@ for (const [W, H, touch, name] of [[1512, 760, false, 'computer'], [390, 844, tr
     await press(await at('#modalC .x')); s = await st(); ok(name + ': tapping the cross leaves the workshop; the title is back', s.kind === null && !s.showing && s.intro, JSON.stringify(s));
   }
   // 3. every card of the menu has its cross, and it works
-  for (const [id, kind] of [['#bOpt', 'options'], ['#bNet', 'net'], ['#bLook', 'studio']]) { const q = await at(id); ok(name + ': ' + id + ' is under the pointer again', q && q.hit, q && q.top); await press(q); const k = (await st()).kind; x = await at('#modalC .x'); const good = k === kind && !!x && x.hit; if (x) await press(x); ok(name + ': ' + kind + ' — opens, cross in sight, cross closes it', good && (await st()).kind === null, k); }
+  for (const [id, kind] of [['#bOpt', 'options'], ['#bNet', 'net'], ['#bLook', 'studio']]) { const q = await at(id); ok(name + ': ' + id + ' is under the pointer again', q && q.hit, q && q.top); await press(q); const k = (await st()).kind; x = await at('#modalC .x'); const good = k === kind && !!x && x.hit; if (x) { await press(x); for (let w = 0; w < 20 && (await st()).kind !== null; w++) await p.waitForTimeout(80); } ok(name + ': ' + kind + ' — opens, cross in sight, cross closes it', good && (await st()).kind === null, k); }
   // 4. and the game still starts
   await press(await at('#go')); s = await st(); ok(name + ': « Nouvelle partie » then starts the game', !s.intro && s.kind === 'story', JSON.stringify(s));
   ok(name + ': the first card (pseudo, difficulty) has no cross: it must be answered', (await at('#modalC .x')) === null);

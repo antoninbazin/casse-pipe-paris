@@ -18,15 +18,32 @@ function shell(S, q) {
   }
   // between the eleven points of a section, a curve
   if (q) for (let i = 0; i < rows.length; i++) { const r = rows[i], o = []; for (let j = 0; j + 1 < r.length; j++) { const a = r[Math.max(0, j - 1)], b = r[j], c = r[j + 1], d = j + 2 < r.length ? r[j + 2] : [-r[r.length - 2][0], r[r.length - 2][1], b[2]], f = (k, t) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t); o.push(b); for (const t of j === 4 ? [] : [0.5]) o.push([f(0, t), f(1, t), b[2]]); } o.push(r[r.length - 1]); rows[i] = o; }
-  const P = [], U = [], v = (p, s) => [p[0] * s, p[1], p[2]], tri = (a, b, c) => { P.push(...a, ...b, ...c); }, quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
-  for (const s of [1, -1]) for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++) { const a = v(rows[i][j], s), b = v(rows[i][j + 1], s), c = v(rows[i + 1][j + 1], s), d = v(rows[i + 1][j], s); if (s > 0) quad(a, d, c, b); else quad(a, b, c, d); }
-  for (const [i, f] of [[0, 1], [rows.length - 1, -1]]) for (let j = 0; j + 1 < rows[i].length; j++) { const a = v(rows[i][j], 1), b = v(rows[i][j + 1], 1), c = v(rows[i][j + 1], -1), d = v(rows[i][j], -1); if (f > 0) quad(a, b, c, d); else quad(a, d, c, b); }
+  const P = [], J = [], v = (p, s) => [p[0] * s, p[1], p[2]], tri = (a, b, c, j) => { P.push(...a, ...b, ...c); J.push(j); }, quad = (a, b, c, d, j) => { tri(a, b, c, j); tri(a, c, d, j); };
+  for (const s of [1, -1]) for (let i = 0; i + 1 < rows.length; i++) for (let j = 0; j + 1 < rows[i].length; j++) { const a = v(rows[i][j], s), b = v(rows[i][j + 1], s), c = v(rows[i + 1][j + 1], s), d = v(rows[i + 1][j], s); if (s > 0) quad(a, d, c, b, j); else quad(a, b, c, d, j); }
+  for (const [i, f] of [[0, 1], [rows.length - 1, -1]]) for (let j = 0; j + 1 < rows[i].length; j++) { const a = v(rows[i][j], 1), b = v(rows[i][j + 1], 1), c = v(rows[i][j + 1], -1), d = v(rows[i][j], -1); if (f > 0) quad(a, b, c, d, -1); else quad(a, d, c, b, -1); }
   const g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); let g = toCreasedNormals(g0, q ? 0.8 : 0.7);
-  const pos = g.attributes.position, n = g.attributes.normal; for (let i = 0; i < pos.count; i += 3) U.push(...faceUv(S, Y, pos, n, i)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return g;
+  return glaze(S, Y, g, J, q ? 8 : 4, q ? 13 : 7);
+}
+/* The skin of the shell. Around the cabin the picture is chosen by the place on the section (flank below the gutter, top above it), not face by face, and
+   the windscreen and the rear window are cut out of the mesh along the very line where their picture is painted: the edge of the glass is one clean line. */
+function glaze(S, Y, g, J, jBelt, jRoof) {
+  const pos = g.attributes.position.array, nor = g.attributes.normal.array, W2 = S.W / 2, hw = W2 * S.rw, cowl = S.hood[S.hood.length - 1], plan = planOf(S), P = [], N = [], U = [], panes = [], steep = (a, b) => Math.abs(a[1] - b[1]) / Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // a pane: between two heights of z, with its half-width along z ('top') or along y ('front', 'rear')
+  const pane = (z0, z1, k, ax, a, b) => panes.push({ z0, z1, k, w: (y, z) => { const v = ax ? y : z; return a[1] + (b[1] - a[1]) * (v - a[0]) / (b[0] - a[0]); } });
+  if (S.hdr) { const h = S.hdr; if (cowl[0] - h[0] < 0.75 && steep(cowl, h) > 0.7) pane(h[0], cowl[0], 'front', 1, [cowl[1] - 0.02, W2 * 0.92], [h[1] + 0.02, hw * 0.97]); else pane(h[0], cowl[0], 'top', 0, [cowl[0], plan(cowl[0]) * 0.886], [h[0] + 0.05, hw * 0.958]); }
+  if (S.rh && !S.box) { const h = S.rh, d = S.deck; if (!(S.tail.length > 1 && S.hdr) && steep(h, d) > 0.6) pane(d[0], h[0], 'rear', 1, [d[1], W2 * 0.86], [h[1] - 0.03, hw * 0.95]); else pane(d[0], h[0], 'top', 0, [d[0] + 0.02, plan(d[0]) * 0.87], [h[0] - 0.03, hw * 0.91]); }
+  const cab = S.hdr && S.rh ? [S.box ? S.rh[0] : S.deck[0], cowl[0]] : null, put = (vs, k) => { for (let i = 1; i + 1 < vs.length; i++) for (const o of [vs[0], vs[i], vs[i + 1]]) { const q = k === 'side' ? Y.side(o[2], o[1]) : k === 'top' ? Y.top(o[2], o[0]) : k === 'front' ? Y.front(o[0], o[1]) : Y.rear(o[0], o[1]), l = Math.hypot(o[3], o[4], o[5]) || 1; P.push(o[0], o[1], o[2]); N.push(o[3] / l, o[4] / l, o[5] / l); U.push(q[0], 1 - q[1]); } };
+  for (let t = 0; t < J.length; t++) { const vs = [0, 1, 2].map(k => { const i = t * 9 + k * 3; return [pos[i], pos[i + 1], pos[i + 2], nor[i], nor[i + 1], nor[i + 2]]; }), z = (vs[0][2] + vs[1][2] + vs[2][2]) / 3, j = J[t];
+    if (!cab || j < jBelt || z < cab[0] || z > cab[1]) { put(vs, faceOf(S, vs)); continue; }
+    const out = j < jRoof ? 'side' : 'top', p = panes.find(q => z > q.z0 && z < q.z1); if (!p) { put(vs, out); continue; }
+    const d = vs.map(o => p.w(o[1], o[2]) - Math.abs(o[0])), A = [], B = []; for (let k = 0; k < 3; k++) { const a = vs[k], b = vs[(k + 1) % 3], da = d[k], db = d[(k + 1) % 3]; (da >= 0 ? A : B).push(a); if (da * db < 0) { const u = da / (da - db), m = a.map((v, i) => v + (b[i] - v) * u); A.push(m); B.push(m); } }
+    if (A.length > 2) put(A, p.k); if (B.length > 2) put(B, out); }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); o.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return o;
 }
 // which of the four pictures a triangle reads, from the way it faces
+function faceOf(S, [a, b, c]) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; const z = (a[2] + b[2] + c[2]) / 3; return Math.abs(nz) > 0.72 && Math.abs(nz) > Math.abs(ny) && (S.L / 2 - Math.abs(z) < 1.05 || S.rw > 0.85) ? (nz > 0 ? 'front' : 'rear') : ny > 0.6 ? 'top' : Math.abs(nx) > 0.34 || ny < 0.2 ? 'side' : 'top'; }
 function faceUv(S, Y, pos, nor, i) {
-  const a = new THREE.Vector3().fromBufferAttribute(pos, i), b = new THREE.Vector3().fromBufferAttribute(pos, i + 1), c = new THREE.Vector3().fromBufferAttribute(pos, i + 2), n = b.clone().sub(a).cross(c.clone().sub(a)).normalize(), z = (a.z + b.z + c.z) / 3, out = []; const end = Math.abs(n.z) > 0.72 && Math.abs(n.z) > Math.abs(n.y) && (S.L / 2 - Math.abs(z) < 1.05 || S.rw > 0.85), k = end ? (n.z > 0 ? 'front' : 'rear') : n.y > 0.6 ? 'top' : Math.abs(n.x) > 0.34 || n.y < 0.2 ? 'side' : 'top';
+  const at = k => ({ x: pos.getX(k), y: pos.getY(k), z: pos.getZ(k) }), a = at(i), b = at(i + 1), c = at(i + 2), out = [], k = faceOf(S, [a, b, c].map(p => [p.x, p.y, p.z]));
   for (const p of [a, b, c]) { const q = k === 'side' ? Y.side(p.z, p.y) : k === 'top' ? Y.top(p.z, p.x) : k === 'front' ? Y.front(p.x, p.y) : Y.rear(p.x, p.y); out.push(q[0], 1 - q[1]); } return out;
 }
 const planar = (S, Y, geo) => { const g = geo.index ? geo.toNonIndexed() : geo, U = []; for (let i = 0; i < g.attributes.position.count; i += 3) U.push(...faceUv(S, Y, g.attributes.position, null, i)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); return g; };

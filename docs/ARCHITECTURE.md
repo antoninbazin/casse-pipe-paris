@@ -383,3 +383,34 @@ Quatre niveaux : 0 étalonnage seul ; 1 + halo et grain ; 2 + ombres de contact 
 - Motos ajoutées en boutique : maxi-scooter, électrique, aventure, bagger, roadster musclé ; collector : flat track. Les identifiants sont ajoutés à la fin de `MODEL_IDS` : l'ordre compte pour les sauvegardes et le salon.
 - Les piétons ont un visage, une coiffure, des coudes et des genoux ; toujours des pièces instanciées.
 
+
+## Phase 14 (30/12, après-midi) — moteur refait contre les saccades, personnages réalistes, ville ouverte
+
+### Ce qui coûtait cher, et ce qui a changé
+Une image prenait 36 ms de JavaScript sur la machine de mesure (WebGL 2, à 20 m/s) : plus de 1 100 appels de dessin à 35 µs chacun, 1 700 objets dont les matrices étaient recalculées, deux cartes d'ombre pleines de détails, et la ville construite dans la page. Elle en prend 7, avec 165 appels. Trois règles à garder :
+1. **Un matériau par famille, un objet par lot** (`engine/uber.js`). Les images sont rangées dans des textures à couches ; chaque sommet porte le numéro de sa couche, sa rugosité, son métal, sa lampe. Tout ce qui se répète est un `Pool` : une géométrie, un appel, quelques nombres par exemplaire (`pool.a.iA`…, `pool.n`, `flush()`). WebGPU n'accepte que huit tampons de sommets : les champs d'un exemplaire partagent un seul tampon.
+2. **Rien de long dans la page** (`src/worker.js`, `engine/town.js`). Deux ateliers peignent les images, lisent la carte, posent le sol, calculent la lumière de la ville et construisent les immeubles à la demande. La page n'envoie qu'une pièce finie par image à la carte graphique. `src/shim3.js` remplace three.js dans les ateliers (`build.sh` fait l'alias).
+3. **Ce qui ne bouge pas n'est redessiné dans les ombres que si l'on s'est déplacé** (`engine/light.js`) : couche 1 = immobile (grande carte, à la demande, `L.stale`), couche 2 = mobile (petite carte, à chaque image, avec des volumes simples à la place des véhicules).
+
+`post.at` était figé par `Object.assign` : la qualité ne baissait jamais. Elle part maintenant bas et monte par paliers tant que les images arrivent à l'heure (`pace` dans `main.js`), et le niveau tenu est retenu (`localStorage.cp2q`). `slim` réduit la distance des petits objets en dernier recours.
+
+### Lumière
+- `cityLight` garde aussi la hauteur des toits (4e canal, mètres × 4) ; `L.roof(x, z)` la rend au jeu (hélicoptère, parachute).
+- Les surfaces lisses suivent leur rayon réfléchi au-dessus de cette carte (`StreetLightNode`) : une carrosserie reflète la rue où elle se trouve, avec les fenêtres allumées la nuit. Coupé au niveau 0 (`L.fine`).
+- `L.eye` : l'œil s'habitue à l'ombre des rues étroites, et la brume s'éclaircit en altitude.
+
+### Personnages (`engine/people.js`, `engine/human.js`, `tools/people/`)
+- Dix passants et deux pilotes tirés des ressources de base de MakeHuman (domaine public) : corps, vêtements ajustés, visages, coiffures ; logos effacés, tissus rendus gris pour prendre une couleur. `tools/people/make.py` (Python, numpy, Pillow ; les données de MakeHuman ne sont pas dans le dépôt) puis `pack.mjs` → `public/people/people.bin` et une image par corps.
+- Dix-neuf os. Toutes les poses (`CLIPS`) de tous les corps sont calculées au démarrage et rangées dans une texture ; chaque sommet lit ses os. Une personne coûte une ligne dans un `Pool`. Ajouter un geste : une entrée dans `CLIPS`, puis `personne.clip = 'nom'`.
+- Le pilote du joueur est posé à chaque image (mains au guidon, pieds aux repose-pieds) ; ceux de la circulation sont posés une fois puis fondus dans leur machine. La moto du joueur est un seul objet (`makeKit` dans `moto.js`) : `bike.mats.paint.color` marche toujours.
+
+### Ville ouverte (`content/gta.js` = les données)
+- `game/law.js` : l'avis de recherche, de 3 à 5 étoiles (`X.law.crime(n, pourquoi)`). Voitures qui suivent les rues, barrages, hélicoptère. On en sort caché assez longtemps (`NEED`), repeint, chez soi, par l'avocat, ou interpellé. Les petits délits gardent la patrouille de vingt secondes de `roam.js`. Une mission en cours suspend tout.
+- `game/jobs.js` : huit métiers, donnés par le véhicule conduit (`JOBS`). `game/biz.js` : affaires, logements, hangar, caisses. `game/sky.js` : hélicoptère, sommet de la tour, terrasse de l'Arc, parachute (`foot.fly`, `S.cam`). `game/radio.js` : stations = ambiances de `audio/music.js`.
+- Feux tricolores : `traffic.light(0|1)` (deux sens qui alternent), `stops` par rue ; les voitures à l'arrêt au rouge portent `v.red`, pour que celles de derrière attendent aussi.
+- Intérieurs des boutiques (`game/interiors.js`) : une matière par surface (attribut `aK` : bois, carrelage, enduit, métal, béton, cuir), et trois suspensions calculées dans le matériau lui-même. Ne pas y mettre de vraies lampes : une lumière de plus dans la scène ferait recompiler tous les matériaux de la ville au moment d'entrer.
+- Sauvegarde : `G.biz`, `G.jobs`, `G.radio`, `G.best.drop`, compteurs dans `G.stat`.
+- Test : `test/gta.mjs` (58).
+
+### Outils
+Un contrôle utile après un gros changement, esbuild ne signalant pas un nom jamais déclaré : compiler `src/` avec TypeScript (`checkJs`) et ne garder que les erreurs 2304.
