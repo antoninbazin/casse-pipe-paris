@@ -18,3 +18,4 @@ src.v4/
 *.zip
 *.bundle
 .DS_Store
+public/worker.js

@@ -1,16 +1,18 @@
 // Casse-Pipe Paris: boot and main loop. WebGPU renderer (automatic WebGL 2 fallback), real streets from OpenStreetMap.
 // This file assembles the engine (src/engine), starts the game layer (src/game) and runs the frame loop; see docs/ARCHITECTURE.md.
 import * as THREE from 'three/webgpu';
-import { uv, vec4, vec3, uniform, texture, positionWorld, floor, fract, sin, dot, step, materialColor } from 'three/tsl';
+import { uv, vec3, uniform, uniformArray, texture } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as T from './engine/tex.js';
-import { buildTrees, treeLod, treeWind } from './engine/trees.js';
-import { buildGround, buildFurniture, backdrop, ring, pointIndex, Chunks } from './engine/city.js';
-import { streetExtras } from './engine/extras.js';
-import { makeFronts } from './engine/fronts.js';
-import { frontMaterials, plaques } from './engine/frontmat.js';
-import { streetProps } from './engine/props.js';
-import { makeStream, distanceCull } from './engine/stream.js';
+import { buildTrees, leafMaterial, barkMaterial } from './engine/trees.js';
+import { pointIndex } from './engine/geo.js';
+import { groundIndex, walls } from './engine/ground.js';
+import { buildFurniture } from './engine/furniture.js';
+import { arrayTexture, groundMaterial, meshOf, townMaterials } from './engine/uber.js';
+import { loadPeople, peopleData } from './engine/people.js';
+import { bodies } from './engine/human.js';
+import { marksMaterial, plaques, shopMaterial, waterMaterial } from './engine/frontmat.js';
+import { makeTown, makeWorkers, distanceCull } from './engine/town.js';
 import { buildArc, arcSolids } from './engine/arc.js';
 import { makeWorld, makeRide, bindInput } from './engine/ride.js';
 import { buildBike } from './engine/bike.js';
@@ -30,9 +32,12 @@ import { makePost } from './engine/post.js';
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window, lite = touch || Q.get('q') === 'fast';        // lite: smaller pictures and shadow maps
 const say = t => { $('loadT').textContent = t; }, progress = v => { $('loadB').style.transform = 'scaleX(' + Math.max(0.02, Math.min(1, v)) + ')'; }, tick = () => new Promise(r => setTimeout(r, 0)), T0 = performance.now(), lap = n => { if (Q.has('t')) console.log('[t] ' + n + ' ' + Math.round(performance.now() - T0) + ' ms'); };
 async function boot() {
-  // everything the game downloads is asked for at once; the fronts are painted while the map arrives
-  const TL = new THREE.TextureLoader(), PICS = ['stone_d', 'asphalt_d', 'asphalt_n', 'asphalt_r', 'cobble_d', 'cobble_n', 'cobble_r', 'paving_d', 'paving_n', 'paving_r', 'leaves', 'bark_n'], pics = {}, quiet = q => { q.catch(() => {}); return q; };
-  const mapP = quiet(loadMap('paris.bin', q => progress(q * 0.35), async u => gunzipSync(u))), propsP = quiet(new GLTFLoader().loadAsync('props.glb')); for (const n of PICS) pics[n] = quiet(TL.loadAsync('tex/' + n + '.webp'));
+  /* Everything the game needs is asked for at once. Two workers do the long work while the renderer starts (src/worker.js): one paints the
+     pictures, the other reads the map and builds the town. The page itself only assembles. */
+  const quiet = q => { q.catch(() => {}); return q; }, TL = new THREE.TextureLoader(), pics = {}, base = new URL('.', location.href).href;
+  let failed = null; const WK = makeWorkers('worker.js', base, m => { failed = m; }); const need = WK.need;
+  WK.post(0, { t: 'paint', lite }); WK.post(1, { t: 'map', lite });
+  const bodiesP = quiet(peopleData()), mapP = quiet(loadMap('paris.bin', q => progress(q * 0.35), async u => gunzipSync(u))), propsP = quiet(new GLTFLoader().loadAsync('props.glb')); for (const n of ['leaves', 'bark_n']) pics[n] = quiet(TL.loadAsync('tex/' + n + '.webp'));
   say('Démarrage du moteur graphique…'); await tick();
   const canvas = $('c'), renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: Q.has('gl'), powerPreference: 'high-performance' });
   await renderer.init();
@@ -45,86 +50,44 @@ async function boot() {
   // ---- sky, sun, haze and shadows (engine/light.js); setDay() moves the whole lighting to another hour ----
   const L = makeLight({ renderer, scene, camera, touch: lite }), { sun, sky, light, glowing, FOG } = L, setDay = L.set, applySky = L.apply; lap('light');
 
-  // ---- materials ----
-  say('Peinture des façades…'); await tick(); try { T.setGrain((await pics.stone_d).image); } catch (e) { console.warn('stone picture not loaded'); }
-  const aniso = Math.min(8, renderer.getMaxAnisotropy ? renderer.getMaxAnisotropy() : 4);
-  const pbr = (maps, o = {}) => { for (const k in maps) if (maps[k].isTexture) maps[k].anisotropy = Math.min(maps[k].anisotropy, aniso * 2); return new THREE.MeshStandardNodeMaterial({ map: maps.map, normalMap: maps.normalMap, roughnessMap: maps.roughnessMap, metalnessMap: maps.roughnessMap, roughness: 1, metalness: 1, vertexColors: true, ...o }); };
-  const M = {
-    rf: pbr(T.texRoof()), st: pbr(T.texStone()), pl: pbr(T.texPlaster()), zn: pbr(T.texZinc()),
-    asphalt: pbr(T.texAsphalt()), cobble: pbr(T.texCobble()), paving: pbr(T.texPaving()), kerb: pbr(T.texKerb()), grass: pbr(T.texGrass()),
-    rail: new THREE.MeshStandardNodeMaterial({ color: 0x15171a, roughness: 0.45, metalness: 0.6, alphaMap: T.texRail(), alphaTest: 0.5, side: THREE.DoubleSide }),
-    awn: new THREE.MeshStandardNodeMaterial({ map: T.texStripes(), vertexColors: true, roughness: 0.86, metalness: 0, side: THREE.DoubleSide }),
-    paint: new THREE.MeshStandardNodeMaterial({ color: 0xe9e7df, roughness: 0.62, metalness: 0, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
-    bark: pbr(T.texBark(), { vertexColors: false }),
-    leaves: new THREE.MeshStandardNodeMaterial({ color: 0xffffff, alphaTest: 0.42, roughness: 0.72, metalness: 0 }),
-    grate: new THREE.MeshStandardNodeMaterial({ map: T.texGrate(), roughness: 0.6, metalness: 0.5 }), bench: new THREE.MeshStandardNodeMaterial({ color: 0x24392c, roughness: 0.55, metalness: 0.2 }),
-    bin: new THREE.MeshStandardNodeMaterial({ color: 0x6f7a6c, roughness: 0.6, metalness: 0.2 }), poster: new THREE.MeshStandardNodeMaterial({ map: T.texPosters(), roughness: 0.7, metalness: 0 }),
-    iron: new THREE.MeshStandardNodeMaterial({ color: 0x1b2420, roughness: 0.48, metalness: 0.65 }),
-    lantern: new THREE.MeshStandardNodeMaterial({ color: 0xfff3d6, roughness: 0.2, metalness: 0, emissive: 0xffe2a8, emissiveIntensity: 0.35 }),
-    red: new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(9, 0.5, 0.3) }), green: new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(0.3, 7, 2.2) }),
-  };
-  M.quay = M.st;                                                    // the walls of the quays and the rims of the basins: the stone of the monuments
-  M.water = new THREE.MeshStandardNodeMaterial({ color: 0x2f4d4c, roughness: 0.32, metalness: 0.25 });         // the Seine: dark green, the sky in it
-  glowing.push(k => { M.lantern.emissiveIntensity = k; });
-  // at night: windows lit behind the upper floors (each one on or off by a hash of its bay and its floor), shop fronts glowing on the pavement
-  const uNight = uniform(0); frontMaterials(M, pbr, uNight, glowing); const litTex = M.glow;
-  glowing.push((k, night) => { uNight.value = Math.max(0, night - 0.3) * 2.1; });
-  const dry = {}; glowing.push((k, night, wet) => { for (const n of ['asphalt', 'cobble', 'paving']) { const m = M[n]; if (!dry[n]) dry[n] = m.color.clone(); m.roughness = 1 - (n === 'asphalt' ? 0.4 : 0.26) * wet; m.color.copy(dry[n]).multiplyScalar(1 - 0.45 * wet); } });        // rain: the road darkens and shines
-  // photographed ground materials (Poly Haven, public domain); the painted ones stay as a fallback if a file is missing
-  M.tile = { asphalt: 8, paving: 3 };
-  try {
-    const get = async (n, srgb) => { const t = await pics[n]; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = aniso * 2; return t; };
-    const set = async n => new THREE.MeshStandardNodeMaterial({ ...(([map, normalMap, roughnessMap]) => ({ map, normalMap, roughnessMap }))(await Promise.all([get(n + '_d', true), get(n + '_n'), get(n + '_r')])), roughness: 1, metalness: 0, vertexColors: true });
-    const [a, c, p] = await Promise.all([set('asphalt'), set('cobble'), set('paving')]); M.asphalt = a; M.cobble = c; M.paving = p; M.tile = { asphalt: 2.1, paving: 1.8 };
-  } catch (e) { console.warn('ground photos not loaded, using painted textures', e); }
-  /* the road seen from a distance: patches, cracks, stains and covers laid over the grain in world space (41 m and 13 m, so the two never line up) */
-  { const wear = M.wear = T.texRoadWear(lite ? 512 : 1024), w1 = texture(wear, positionWorld.xz.mul(1 / 41)).r, w2 = texture(wear, positionWorld.zx.mul(1 / 13.3).add(0.37)).r; M.asphalt.colorNode = materialColor.mul(vec4(vec3(w1.mul(1.9).add(0.45).mul(w2.mul(0.5).add(0.75))), 1)); M.cobble.colorNode = materialColor.mul(vec4(vec3(w1.mul(0.7).add(0.65)), 1)); }
-  try { const t = await pics.leaves; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; M.leaves.map = t; } catch (e) { Object.assign(M.leaves, T.texLeaves()); }
-  try { const t = await pics.bark_n; t.wrapS = t.wrapT = THREE.RepeatWrapping; M.bark.normalMap = t; M.bark.normalScale = new THREE.Vector2(1.6, 1.6); } catch (e) { /* the painted relief stays */ }
-  treeWind(M.leaves, L); lap('materials'); progress(0.5); const D = await mapP; L.city(D); lap('map');
-
-  // ---- the city: ground at once, buildings streamed in around the camera ----
-  say('Tracé des rues…'); progress(0.58); await tick();
-  const isArc = b => b.k === 1 && Math.hypot(b.p[0], b.p[1]) < 45, real = D.b.filter(b => !isArc(b)), ghosts = backdrop(D); lap('backdrop'); const ground = buildGround(D, M); lap('ground');
-  // footprints that block the way: every real building at ground level, and the Arc
-  const solid = arcSolids(); for (const b of real) { if ((b.m || 0) >= 2.5) continue; const r = ring(b.p); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } solid.push({ r, x0, x1, z0, z1 }); }
-  for (const w of ground.waters) solid.push(w); for (const t of towerSolids()) solid.push(t);                       // nobody rides into the Seine, nor through a foot of the tower
-  lap('solids');
-  // far cells are stand-ins: on them one quad carries all the floors of a wall, so their copy of the façade texture repeats upwards
-  const standMat = Object.assign(M.s0.clone(), { side: THREE.DoubleSide }); for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (standMat[k]) { const t = standMat[k].clone(); t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; standMat[k] = t; }
-  { const litR = litTex.clone(); litR.wrapT = THREE.RepeatWrapping; litR.needsUpdate = true; const cell = vec3(floor(uv().x.mul(4)).add(floor(uv().y).mul(7)), floor(positionWorld.x.mul(0.09)), floor(positionWorld.z.mul(0.09))), h = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))).mul(43758.5453)); standMat.emissiveNode = texture(litR, uv()).rgb.mul(step(0.6, h)).mul(uNight); }
-  const props = {}; let world = null, trunks = null; const fronts = makeFronts(real.concat(ghosts), M, { props, plaque: plaques(M), street: (x, z) => (world ? world.street(x, z) : ''), free: (x, z, r) => !!world && world.kerb(x, z) > 0.02 && world.kerb(x + r, z) > 0.02 && world.kerb(x - r, z) > 0.02 && world.kerb(x, z + r) > 0.02 && world.kerb(x, z - r) > 0.02 && !world.hit(x, z, r) && !trunks.near(x, z, r + 0.7) });
-  const stream = makeStream(real.concat(ghosts), fronts, scene, { near: touch ? 240 : 330, far: touch ? 400 : 520, see: touch ? 820 : 1050, hero: touch ? 28 : 75, slice: touch ? 2.5 : 3.5, mat: standMat });
-  lap('stream (stand-ins)'); const arcMat = Object.assign(M.st.clone(), { normalScale: new THREE.Vector2(0.35, 0.35) }); arcMat.emissiveNode = texture(arcMat.map, uv()).rgb.mul(vec3(1, 0.78, 0.5)).mul(uNight.mul(0.2)); scene.add(ground.group, buildArc(arcMat));       // the Arc is floodlit at night
-  say('Plantation des platanes…'); progress(0.68); await tick();
-  // street furniture scanned from real objects (Poly Haven, public domain); the modelled versions remain as a fallback
-  try { const gl = await propsP; gl.scene.updateMatrixWorld(true);
-    for (const top of gl.scene.children) { const parts = []; top.traverse(o => { if (!o.isMesh) return; let mat = o.material; if (/glass/.test(mat.name)) mat = new THREE.MeshStandardNodeMaterial({ color: 0xdce8ef, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, depthWrite: false }); else if (/bulb/.test(mat.name)) { mat = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(2.2, 1.8, 1.2) }); const bulb = mat; glowing.push(k2 => bulb.color.setRGB(1.2 + k2 * 2.6, 1 + k2 * 2.1, 0.7 + k2 * 1.3)); } else for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) if (t) t.anisotropy = 4; const geo = o.geometry.clone(); for (const k in geo.attributes) { const at = geo.attributes[k]; if (at.array instanceof Float32Array && !at.isInterleavedBufferAttribute) continue; const n = at.itemSize, f = new Float32Array(at.count * n); for (let i = 0; i < at.count; i++) for (let j = 0; j < n; j++) f[i * n + j] = at.getComponent(i, j); geo.setAttribute(k, new THREE.BufferAttribute(f, n)); } parts.push({ geo: geo.applyMatrix4(o.matrixWorld), mat }); }); if (parts.length) props[top.name] = parts; } }
-  catch (e) { console.warn('street props not loaded, using modelled ones', e); }
-  Object.assign(props, streetProps(M.leaves.map)); if (props.planter && props.bush) props.planter.push(...props.bush);
-  lap('props'); const trees = buildTrees(D, M, touch); lap('trees'); const furniture = buildFurniture(D, M, ground.segs, props), lod = furniture.userData.lod, lodAt = { x: 1e9, z: 1e9 }; let lodT = 0;
-  scene.add(trees, furniture); lap('trees and furniture');
-  const fx = makeFx(scene, camera, { touch }), skyline = buildSkyline(scene, D); fx.lamps(Array.from({ length: D.l.length / 2 }, (_, i) => [D.l[i * 2], D.l[i * 2 + 1], 0.15]));
-  const beam = new THREE.SpotLight(0xfff0d8, 0, 70, 0.52, 0.7, 1.6); beam.castShadow = false; scene.add(beam, beam.target);
-  glowing.push((k, night, wet, o) => { fx.night(Math.max(0, night - 0.25) / 0.75); fx.rain(wet); skyline.setTone(o.fog, night, sun); });
-  applySky(L.now, false);
+  // ---- the few materials everything is drawn with (engine/uber.js) ----
+  /* what shines, and how much by day and by night: 1 headlamps, 2 tail lamps, 3 indicators, 4 blue lights, 5 street lamps, 6 lit pictures (posters, kiosks), 7 and 8 traffic lights, 9 globes */
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z), glowV = [V3(0, 0, 0), V3(1.7, 1.65, 1.5), V3(1.35, 0.08, 0.05), V3(1.7, 0.75, 0.05), V3(0.2, 0.5, 3.2), V3(1, 1, 1), V3(0.1, 0.1, 0.1), V3(9, 0.5, 0.3), V3(0.3, 7, 2.2), V3(0.3, 0.28, 0.2)], glow = uniformArray(glowV, 'vec3'), shine = uniform(1.2), uNight = uniform(0), uWet = uniform(0), uEye = uniform(new THREE.Vector3());
+  glowing.push((k, n, wet) => { glowV[1].set(1.7 + n * 6, 1.65 + n * 5.6, 1.5 + n * 4.4); glowV[2].set(1.35 + n * 4.5, 0.08 + n * 0.2, 0.05 + n * 0.1); shine.value = 1.1 + n * 7; glowV[5].set(1.2 + k * 2.6, 1 + k * 2.1, 0.7 + k * 1.3); glowV[6].setScalar(0.12 + n * 0.5); glowV[9].set(0.25 + n * 5, 0.22 + n * 4.4, 0.17 + n * 3.4); uNight.value = Math.max(0, n - 0.3) * 2.1; uWet.value = wet; });
+  say('Tracé des rues…'); await tick(); const D = await mapP; lap('map'); progress(0.4);
+  const G = groundIndex(D), aniso = Math.min(8, renderer.getMaxAnisotropy ? renderer.getMaxAnisotropy() : 4), arr = (o, n) => ({ a: arrayTexture(o.A, o.w, o.h, o.n, true, aniso), b: arrayTexture(o.B, o.wb || o.w, o.wb || o.h, o.n, false, 4), n: o.n });
+  const solid = arcSolids().concat(walls(D), G.waters, towerSolids(D)), world = makeWorld(D, solid, G.blocks, G.segs); lap('world');       // what stops the wheels: every wall, the river, the Arc and the feet of the tower
+  say('Peinture des façades…'); const M = {}; { const m = await need('town'), g = await need('ground'), detail = new THREE.DataTexture(g.detail.A, g.detail.w, g.detail.h, THREE.RGBAFormat); Object.assign(detail, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, needsUpdate: true });
+    Object.assign(M, townMaterials({ ...arr(m.town), detail, eye: uEye, a2c: !lite }, uNight)); M.ground = groundMaterial(arr(g.ground), T.texRoadWear(lite ? 512 : 1024), uWet); M.sheet = M.ground.clone(); Object.assign(M.sheet, { polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 }); }
+  M.shop = shopMaterial(uNight); M.water = waterMaterial(L, uNight); M.marks = marksMaterial(); const names = plaques(M); L.city(await need('light')); lap('materials'); progress(0.55);
+  // ---- the town ----
+  const plates = list => { const B = new THREE.BufferGeometry(), P = [], N = [], U = [], I = []; for (const [n, a, b, nn, left] of list) { const [u, v] = names.plate(n), k = P.length / 3, l = left ? u : u + names.w, r = left ? u + names.w : u; P.push(a[0], a[1] - 0.17, a[2], b[0], b[1] - 0.17, b[2], b[0], b[1] + 0.17, b[2], a[0], a[1] + 0.17, a[2]); U.push(l, v, r, v, r, v + names.h, l, v + names.h); for (let i = 0; i < 4; i++) N.push(...nn); I.push(...((b[0] - a[0]) * nn[2] - (b[2] - a[2]) * nn[0] > 0 ? [k, k + 1, k + 2, k, k + 2, k + 3] : [k, k + 2, k + 1, k, k + 3, k + 2])); } B.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); B.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); B.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); B.setIndex(I); const m = new THREE.Mesh(B, M.plaque); m.receiveShadow = true; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; return m; };
+  let furniture = null, furnish = true, castT = 0; const town = makeTown(scene, WK, M, { near: touch ? 180 : 240, far: touch ? 260 : 330, see: touch ? 820 : 1050, hero: touch ? 30 : 62, plates, spots: (k, l) => { if (furniture) furniture.set(k, l); furnish = true; }, changed: () => { L.stale = true; } });
+  const floor = []; { const m = await need('laid'), add = (o, mat) => { const q = meshOf(o, mat, false); if (q) { q.receiveShadow = true; scene.add(q); } return q; }; add(m.sheet, M.sheet); for (const t of m.tiles) { const a = add(t.g, M.ground), b = add(t.w, M.water); if (a) floor.push(a); if (b) floor.push(b); } } lap('ground');
+  { const st = T.texStone(), arc = new THREE.MeshStandardNodeMaterial({ map: st.map, normalMap: st.normalMap, roughnessMap: st.roughnessMap, metalness: 0, roughness: 1, vertexColors: true, normalScale: new THREE.Vector2(0.5, 0.5) }); arc.emissiveNode = texture(st.map, uv()).rgb.mul(vec3(1, 0.78, 0.5)).mul(uNight.mul(0.2)); const g = buildArc(arc); g.traverse(o => { if (o.isMesh) { o.layers.enable(1); o.userData.still = true; } o.matrixAutoUpdate = false; }); g.updateMatrixWorld(true); scene.add(g); }       // the Arc is floodlit at night
+  say('Plantation des platanes…'); progress(0.68); await tick(); let leaves = null, barkN = null; try { leaves = await pics.leaves; leaves.colorSpace = THREE.SRGBColorSpace; leaves.anisotropy = 4; } catch (e) { leaves = T.texLeaves().map; } try { barkN = await pics.bark_n; barkN.wrapS = barkN.wrapT = THREE.RepeatWrapping; } catch (e) { /* smooth bark */ }
+  M.leaves = leafMaterial(leaves, L); M.bark = barkMaterial(T.texBark().map, barkN); const trees = buildTrees(D, M, touch); scene.add(trees.group); lap('trees');
+  const X0 = await need('extras'), gl = await propsP.catch(e => { console.warn('street props not loaded', e); return null; }); for (const b of X0.blocks) world.block(b); for (const o of X0.marks) { const q = meshOf(o, M.marks, false); if (q) { q.renderOrder = 1; scene.add(q); floor.push(q); q.userData.near = 230; } }
+  furniture = buildFurniture(scene, D, G.segs, gl, leaves, X0.lists, glow, { touch, lite }); const extras = X0; lap('furniture');
+  const fx = makeFx(scene, camera, { touch }), skyline = buildSkyline(scene, D), beam = new THREE.SpotLight(0xfff0d8, 0, 70, 0.52, 0.7, 1.6); beam.castShadow = false; scene.add(beam, beam.target); const lodAt = { x: 1e9, z: 1e9 }; let lodT = 0;
+  glowing.push((k, night, wet, o) => { fx.night(Math.max(0, night - 0.25) / 0.75); fx.rain(wet); skyline.setTone(o.fog, night, sun); }); applySky(L.now, false); lap('fx, skyline');
 
   // ---- the ride ----
-  lap('fx, skyline'); world = makeWorld(D, solid, ground.blocks, ground.segs); trunks = pointIndex(D.t.filter((_, i) => i % 3 < 2).concat(D.l), 2); lap('world');
-  const extras = streetExtras(D, M, world, trunks, ground.crossNear, Chunks, props, glowing); scene.add(extras.group); ground.group.add(...extras.marks); lod.push(...extras.lod); lap('kiosks, shelters, road paint');
-  const ce = D.r.filter(r => /Champs/.test(r.n)); let start = { x: 190, z: 95, a: 0 };
+  const H = await bodiesP, PS = lite ? 512 : 1024, faces = arrayTexture(new Uint8Array(PS * PS * 4 * H.length).fill(127), PS, PS, H.length, true, 4); bodies(H, faces);          // the people: ten passers-by and two riders
+  const ce = D.r.filter(r => /Champs/.test(r.n)); let start = { x: 190, z: 95, a: 0 }; const trunks = pointIndex(D.t.filter((_, i) => i % 3 < 2).concat(D.l), 2);
   if (ce.length) { let best = null; for (const r of ce) for (let i = 0; i < r.p.length; i += 2) { const d = Math.abs(Math.hypot(r.p[i], r.p[i + 1]) - 235); if (!best || d < best.d) best = { d, x: r.p[i], z: r.p[i + 1] }; } const l = Math.hypot(best.x, best.z), ux = -best.x / l, uz = -best.z / l; start = { x: best.x - uz * 4.6, z: best.z + ux * 4.6, a: Math.atan2(ux, uz) }; }
   lap('start');
   const ride = makeRide(world, start), bike = buildBike(); scene.add(bike.group);
   say('Mise en route de la circulation…'); progress(0.78); await tick();
-  const traffic = makeTraffic(D, world, scene, ground.segs, { touch, lite, peds: touch ? 36 : 60 }), focus = { x: 0, z: 0, fx: 0, fz: 0 }; world.dyn = traffic.probe; lap('traffic');
-  const nav = makeNav(D, world, ground.rOut); lap('nav'); const audio = makeAudio(), canNet = Q.has('peer') || Q.has('salon') || (self === top && !/claude|anthropic/.test(location.hostname)), net = canNet ? makeNet(Q.get('peer') === 'local' ? { relays: ['ws://127.0.0.1:9001', 'ws://127.0.0.1:9002'] } : {}) : null;
+  const crowd = { c: null }, cars = await need('cars'), traffic = makeTraffic(D, world, scene, G.segs, { touch, lite, camera, crowd, glow, shine, skins: arr(cars.cars), peds: touch ? 30 : 56 }), focus = { x: 0, z: 0, fx: 0, fz: 0 }; world.dyn = traffic.probe; lap('traffic');
+  loadPeople(scene, H, { size: PS, pics: faces, near: touch ? 9 : 20, layer: 2, bright: !touch }).then(c => { crowd.c = c; lap('people'); }, e => console.warn('people not loaded', e));
+  const nav = makeNav(D, world, G.rOut); lap('nav'); const audio = makeAudio(), canNet = Q.has('peer') || Q.has('salon') || (self === top && !/claude|anthropic/.test(location.hostname)), net = canNet ? makeNet(Q.get('peer') === 'local' ? { relays: ['ws://127.0.0.1:9001', 'ws://127.0.0.1:9002'] } : {}) : null;
   let shake = 0;
   const E = { D, world, ride, traffic, nav, scene, camera, bike, $, audio, net, touch, fx,
     // sky.set('night', true, 0.8): the hour (glides there when the second argument is true) and the rain (0..1)
     sky: { set: setDay, get hour() { return L.day; }, get rain() { return L.now.rain; }, get wet() { return L.now.wet; }, get night() { return L.now.night; }, hours: Object.keys(DAYS) }, kick: n => { shake = Math.min(1.6, shake + n); }, oldMic: Q.has('oldmic'), salon: (Q.get('salon') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) }, game = makeGame(E), F = game.foot; lap('game');
-  audio.listen(game.bus); traffic.glow && glowing.push((k, night) => traffic.glow(night)); applySky(L.now, false);
-  say('Construction des immeubles…'); progress(0.86); await tick(); stream.update(ride.x, ride.z, true, 300); lap('buildings around the player');
+  audio.listen(game.bus);
+  say('Construction des immeubles…'); progress(0.86); await tick(); trees.update(ride, touch ? 60 : 85, touch ? 260 : 420); await town.settle(ride.x, ride.z, 160); lap('buildings around the player');
   // ---- views ----
   let introR = innerHeight > innerWidth ? 9.5 : 6.2, last = 'ride', view = 'intro', orbit = Math.atan2(start.x, start.z) + 0.5, t0 = performance.now(), shown = '', camA = start.a, camD = 3.4, camY = 0, fov = 64, fovBase = 64, smokeA = 0, sprayA = 0, sparkA = 0, puffA = 0, sndT = 0, snd = { traffic: 0, crowd: 0 };
   const NEXT = { ride: 'chase', chase: 'drone', drone: 'ride' }, LABEL = { ride: 'Vue pilote', chase: 'Vue arrière', drone: 'Vue drone' }, eye = new THREE.Vector3();
@@ -135,14 +98,19 @@ async function boot() {
   $('bView').onclick = () => setView(NEXT[view] || 'ride');
   // image resolution follows the frame rate: it drops when the machine struggles and climbs back when there is room
   const setDpr = v => { dpr = Math.round(v * 20) / 20; renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight, false); };
-  const MODES = { auto: 'Qualité : auto', fine: 'Qualité : fine', fast: 'Qualité : rapide' }; let fT = 0, fN = 0, ceil = 9, ceilT = 0, rpmShown = -1, post = null;
-  // the effects come in four levels (engine/post.js). auto: what the machine should bear, then lower if the pictures come too slowly.
-  const LV0 = Q.has('lv') ? +Q.get('lv') : mode === 'fast' ? 0 : mode === 'fine' ? (touch ? 2 : 3) : touch ? 1 : gpu ? 3 : 2, setLevel = n => { post.level(Math.max(0, Math.min(3, n))); warm = Math.max(warm, 2); };
-  E.quality = next => { if (next) { mode = mode === 'auto' ? 'fine' : mode === 'fine' ? 'fast' : 'auto'; setDpr(mode === 'fine' ? Math.min(native, 2) : mode === 'fast' ? Math.min(native, 0.85) : Math.min(native, 1.25)); setLevel(mode === 'fast' ? 0 : mode === 'fine' ? (touch ? 2 : 3) : touch ? 1 : gpu ? 3 : 2); ceil = 9; } return MODES[mode]; };
+  const MODES = { auto: 'Qualité : auto', fine: 'Qualité : fine', fast: 'Qualité : rapide' }; let fT = 0, fN = 0, ceil = 9, rpmShown = -1, post = null;
+  /* The effects come in four levels (engine/post.js). On « auto » the game starts low and earns the rest: every few seconds of steady pictures it
+     takes one step up (finer picture, then one more effect); as soon as they come too slowly it goes down, and does not try that step again
+     before the next session. What the machine bore last time is remembered. `slim`: how far the small things are drawn. */
+  const TOP = touch ? 2 : 3, BEST = touch ? Math.min(native, 2) : Math.min(native, 1.5), kept = (() => { try { return JSON.parse(localStorage.getItem('cp2q') || 'null'); } catch (e) { return null; } })(), keep = () => { try { localStorage.setItem('cp2q', JSON.stringify({ lv: post.at, dpr, w: innerWidth })); } catch (e) { /* private window */ } };
+  const START = { fine: touch ? 2 : 3, fast: 0, auto: kept && kept.lv >= 0 ? Math.min(TOP, kept.lv) : 1 }, LV0 = Q.has('lv') ? +Q.get('lv') : START[mode], setLevel = n => { post.level(Math.max(0, Math.min(3, n))); warm = Math.max(warm, 1.5); }; if (mode === 'auto') setDpr(kept && kept.w === innerWidth && kept.dpr > 0.5 ? Math.min(native, kept.dpr) : Math.min(native, touch ? 1.35 : 1.2));
+  let good = 0, lvCap = TOP, slim = 1;
+  E.quality = next => { if (next) { mode = mode === 'auto' ? 'fine' : mode === 'fine' ? 'fast' : 'auto'; setDpr(mode === 'fine' ? BEST : mode === 'fast' ? Math.min(native, 0.85) : Math.min(native, 1.2)); slim = mode === 'fast' ? 0.7 : 1; setLevel(mode === 'auto' ? 1 : START[mode]); ceil = 9; lvCap = TOP; good = 0; } return MODES[mode]; };
   E.onFoot = on => { camA = on ? F.a : ride.a; $('speed').hidden = on; };
-  const pace = raw => { if (warm > 0) { warm -= raw; return; } fT += raw; fN++;        /* the first seconds of a view compile shaders: not representative */ if (fT < 1) return; const fps = fN / fT; fT = 0; fN = 0; ceilT -= 1; if (mode !== 'auto' || document.hidden) return;
-    const floorLv = touch ? 0 : 1; if (fps < 46 && post.at > floorLv && (dpr <= 1.01 || fps < 32)) { setLevel(post.at - 1); return; }
-    if (fps < 46 && dpr > 0.7) { ceil = dpr; ceilT = 25; setDpr(Math.max(0.7, dpr - (fps < 30 ? 0.3 : 0.15))); } else if (fps > 56 && dpr < Math.min(native, 1.5) && (dpr + 0.1 < ceil || ceilT < 0)) setDpr(Math.min(native, 1.5, dpr + 0.1)); };
+  const pace = raw => { if (warm > 0) { warm -= raw; return; } fT += raw; fN++;        /* the first seconds of a view compile shaders: not representative */ if (fT < 1) return; const fps = fN / fT; fT = 0; fN = 0; if (mode !== 'auto' || document.hidden || Q.has('lv')) return;
+    if (fps < 50) { good = 0; const bad = fps < 34; if (dpr > 1.01) { ceil = dpr; setDpr(Math.max(1, dpr - (bad ? 0.4 : 0.2))); } else if (post.at > 0) { lvCap = post.at - 1; setLevel(lvCap); } else if (slim > 0.6) { slim = 0.6; furnish = true; } else if (dpr > 0.7) { ceil = dpr; setDpr(Math.max(0.7, dpr - (bad ? 0.2 : 0.1))); } keep(); return; }
+    if (fps < 57) { good = 0; return; } if (++good < 4) return; good = 0;
+    if (slim < 1) { slim = 1; furnish = true; } else if (dpr < Math.min(1, native)) setDpr(Math.min(1, native, dpr + 0.1)); else if (post.at < Math.min(lvCap, 2)) setLevel(post.at + 1); else if (dpr + 0.1 < Math.min(BEST + 0.01, ceil)) setDpr(Math.min(BEST, dpr + 0.1)); else if (post.at < lvCap && view !== 'intro') setLevel(post.at + 1); else return; keep(); };
 
   // ---- title screen ----
   const title = () => { const has = game.hasSave, G = game.G, R = game.resume; $('go').textContent = has ? 'Continuer' : 'Nouvelle partie'; $('bNew').hidden = !has; $('bNew').textContent = 'Recommencer la carrière'; { const sp = game.spare; $('bBack').hidden = !sp; if (sp) $('bBack').textContent = 'Récupérer la partie effacée (' + sp.text + ')'; }
@@ -206,12 +174,11 @@ async function boot() {
       } else { orbit += dt * 0.07; const R = 215, H = 150, cx = me.x * 0.6, cz = me.z * 0.6; camera.position.set(cx + Math.sin(orbit) * R, H, cz + Math.cos(orbit) * R); camera.lookAt(cx, 10, cz); aim(cx + Math.sin(orbit) * R * 0.25, cz + Math.cos(orbit) * R * 0.25); }
     }
     // what is near is detailed, what is far is simple or hidden (on the title screen the whole place is in view)
-    if ((lodT -= dt) <= 0) { lodT = 0.2; const cp = cam ? me : camera.position, jump = Math.hypot(cp.x - lodAt.x, cp.z - lodAt.z) > 220; lodAt.x = cp.x; lodAt.z = cp.z;
-      for (const l of lod) { const r = moving ? l.r || 150 : l.R || 420; l.m.visible = (l.x - cp.x) ** 2 + (l.z - cp.z) ** 2 < r * r; }
-      stream.update(cp.x, cp.z, jump, jump ? 300 : undefined);             /* after a leap across town (a save taken up, a friend joined) the surroundings are built at once, not cell by cell */
-      treeLod(trees, cp, moving ? (touch ? 330 : 430) : (touch ? 520 : 700), touch ? 95 : 150); distanceCull(ground.group, cp, 760); }
-    else if (stream.busy) { const cp = cam ? me : camera.position; stream.update(cp.x, cp.z, false); }
-    L.tick(dt); const sk = L.now;
+    if ((lodT -= dt) <= 0) { lodT = 0.2; const cp = cam ? me : camera.position, mv = Math.hypot(cp.x - lodAt.x, cp.z - lodAt.z); town.update(cp.x, cp.z); distanceCull(floor, cp, moving ? 520 : 900);
+      if (mv > 11 || lodT === 0.2 && furnish) { furnish = false; lodAt.x = cp.x; lodAt.z = cp.z; const far = (moving ? 1 : 1.5) * slim; furniture.update(cp, far); trees.update(cp, touch ? 60 : 85, (touch ? 260 : 420) * far); L.stale = true; } }
+    if ((castT -= dt) <= 0) { castT = 1; scene.traverse(o => { if (o.isMesh && o.castShadow && !o.userData.still) o.layers.enable(2); }); }          // whatever the game puts in the street casts its shadow with the things that move
+    town.tick(); uEye.value.copy(camera.position); { const t = now % 560, on = t < 140 || (t > 280 && t < 420); glowV[4].set(on ? 0.25 : 0.03, on ? 0.7 : 0.08, on ? 4 : 0.5); }      // blue lights
+    L.tick(dt); L.eye(cam ? me.x : camera.position.x, cam ? me.z : camera.position.z, camera.position.y, dt); const sk = L.now;
     // ---- what the tyres, the exhaust and the rain throw up ----
     if (riding && view !== 'intro') {
       const S = ride, two = !drv || drv.two, half = drv && !drv.two ? drv.len * 0.3 : 0.76, sx = Math.sin(S.a), sz = Math.cos(S.a), bx = S.x - sx * half, bz = S.z - sz * half, wet = sk.wet, gy = S.yk || 0, velo = drv && drv.kind === 'velo';
@@ -240,7 +207,7 @@ async function boot() {
     audio.frame({ dt, kind: drv ? drv.kind : 'bike', rpm: ride.eng === undefined ? ride.rpm : ride.eng, flare: ride.flare || 0, gear: ride.gear, rain: sk.wet, burn: ride.burn > 0.1 ? 1 : 0, v: ride.v, thr: ride.lock || ride.down ? 0 : ride.in.thr, riding: !F.on && view !== 'intro' && !ride.down, far: view === 'intro' ? 400 : drv ? 0 : Math.hypot(F.x - ride.x, F.z - ride.z), squeal: ride.squeal, scrape: ride.scrape, x: me.x, z: me.z, traffic: view === 'intro' ? 0.3 : snd.traffic, crowd: snd.crowd, inside: !!game.roam.inside, siren: snd.siren });
     post.update(sk, blur); post.render();
   }
-  window.__cp2 = { extras, M, game, nav, traffic, audio, net, stream, setDay, fx, hours: E.sky, skyline, beam, L, post, get level() { return post.at; }, setLevel, get day() { return L.day; }, get dpr() { return dpr; }, bike, T: { Raycaster: THREE.Raycaster, Frustum: THREE.Frustum, Matrix4: THREE.Matrix4, RenderTarget: THREE.RenderTarget, UnsignedByteType: THREE.UnsignedByteType }, ride, world, renderer, scene, camera, frame, gpu, setView, D, light, sky, glow: post.glow, pipe: post.pipe, get view() { return view; }, set orbit(v) { orbit = v; } };
+  window.__cp2 = { extras, M, game, nav, traffic, crowd, audio, net, town, stream: town, trees, furniture, setDay, fx, hours: E.sky, skyline, beam, L, post, get level() { return post.at; }, setLevel, get day() { return L.day; }, get dpr() { return dpr; }, bike, T: { Raycaster: THREE.Raycaster, Frustum: THREE.Frustum, Matrix4: THREE.Matrix4, RenderTarget: THREE.RenderTarget, UnsignedByteType: THREE.UnsignedByteType }, ride, world, renderer, scene, camera, frame, gpu, setView, D, light, sky, glow: post.glow, pipe: post.pipe, get view() { return view; }, set orbit(v) { orbit = v; } };
   { const s0 = L.now; applySky(hourOf('night', 1), false); frame(performance.now()); applySky(s0, false); fx.rain(0); lap('night and rain warmed'); }          // what the first dusk and the first shower need (lamps, stars, rain) is compiled now, not in the middle of a ride
   title(); frame(performance.now()); lap('first frame'); progress(1); $('load').classList.add('out'); setTimeout(() => { $('load').hidden = true; }, 720); $('intro').hidden = false; if (net && E.salon) { net.join(E.salon); game.G.room = net.code; }
   if (Q.has('ride')) $('go').click();

@@ -76,5 +76,5 @@ export function makePost({ renderer, scene, camera, sun, noise }) {
   P.update = (o, blur) => {
     U.blur.value = blur; U.wet.value = o.wet; U.night.value = o.night; if (level >= 2) { v.copy(sun).multiplyScalar(1000).add(camera.position).project(camera); camera.getWorldDirection(f); const facing = f.dot(sun); U.sunUv.value.set(v.x * 0.5 + 0.5, 0.5 - v.y * 0.5); U.shaft.value = facing > 0.1 && o.night < 0.9 ? Math.min(1, (facing - 0.1) * 1.8) * o.haze * (1 - o.rain) * (1 - o.night) * 0.24 : 0; }
   };
-  P.render = () => pipe.render(); Object.assign(P, { pipe, glow, U, scenePass, get at() { return level; } }); return P;
+  P.render = () => pipe.render(); Object.assign(P, { pipe, glow, U, scenePass }); Object.defineProperty(P, 'at', { get: () => level }); return P;          /* (Object.assign would copy the value of the getter once and for all) */
 }

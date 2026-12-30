@@ -8,29 +8,8 @@
 //    fronts throw there at night, and from which side. Everything that is lit reads it (one texture look-up): walls, cars, people, trees.
 //  · The haze takes the colour of the sun when one looks towards it, and lies thicker near the ground.
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, cameraPosition, color as tcolor, dot, exp, float, fog, max, mix, normalWorld, normalize, positionWorld, pow, saturate, shadow, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, If, abs, cameraPosition, cameraWorldMatrix, clearcoatNormalView, clearcoatRoughness, color as tcolor, dot, exp, float, floor, fog, fract, max, min, mix, normalView, normalWorld, normalize, pmremTexture, positionViewDirection, positionWorld, pow, roughness, saturate, shadow, sin, smoothstep, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
-
-// ---------- the city seen from above: sky, lamps, shops ----------
-// R lamps, G shop fronts, B sky seen (0..1), and in a second picture the side the light comes from
-export function cityLight(D, touch) {
-  const N = touch ? 1024 : 2048, half = D.R + 120, k = N / (2 * half), P = v => (v + half) * k, cv = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  // how built-up a place is: footprints in white, then blurred at two sizes by shrinking the picture and stretching it back
-  const a = cv(N), g = a.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.fillStyle = '#fff';
-  for (const b of D.b) { if ((b.m || 0) > 6) continue; const p = b.p; g.beginPath(); g.moveTo(P(p[0]), P(p[1])); for (let i = 2; i < p.length; i += 2) g.lineTo(P(p[i]), P(p[i + 1])); g.closePath(); if (b.o) for (const h of b.o) { g.moveTo(P(h[0]), P(h[1])); for (let i = 2; i < h.length; i += 2) g.lineTo(P(h[i]), P(h[i + 1])); g.closePath(); } g.fill('evenodd'); }
-  const blur = (f, src = a) => { const n = Math.round(N / f), s = cv(n), q = s.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(src, 0, 0, n, n); const o = cv(N), r = o.getContext('2d', { willReadFrequently: true }); r.imageSmoothingQuality = 'high'; r.drawImage(s, 0, 0, N, N); return r.getImageData(0, 0, N, N).data; };
-  const near = blur(touch ? 2 : 3), wide = blur(touch ? 7 : 13), out = new Uint8Array(N * N * 4), dir = new Float32Array(N * N * 2), lum = new Float32Array(N * N);
-  // the roadway itself, lit from end to end by the tall lamps of the avenues: brighter where the street is wide
-  const rc = cv(N), rg = rc.getContext('2d'); rg.fillStyle = '#000'; rg.fillRect(0, 0, N, N); rg.lineCap = rg.lineJoin = 'round'; for (const rd of D.r) { if (rd.c > 3 || !rd.n) continue; const v = rd.c === 1 ? 118 : rd.c === 2 ? 92 : 62; rg.strokeStyle = `rgb(${v},${v},${v})`; rg.lineWidth = (rd.w + 3) * k; rg.beginPath(); rg.moveTo(P(rd.p[0]), P(rd.p[1])); for (let i = 2; i < rd.p.length; i += 2) rg.lineTo(P(rd.p[i]), P(rd.p[i + 1])); rg.stroke(); } const road = blur(touch ? 2 : 3, rc);
-  const R = 13 * k, Ri = Math.ceil(R);
-  for (let i = 0; i < D.l.length; i += 2) { const cx = P(D.l[i]), cz = P(D.l[i + 1]), x0 = Math.round(cx), z0 = Math.round(cz); for (let dz = -Ri; dz <= Ri; dz++) for (let dx = -Ri; dx <= Ri; dx++) { const x = x0 + dx, z = z0 + dz; if (x < 0 || z < 0 || x >= N || z >= N) continue; const ux = (cx - x) / k, uz = (cz - z) / k, d2 = ux * ux + uz * uz; if (d2 > 169) continue; const e = 1 - d2 / 169, w = e * e * 30 / (30 + d2), q = z * N + x; lum[q] += w; dir[q * 2] += w * ux; dir[q * 2 + 1] += w * uz; } }
-  for (let q = 0; q < N * N; q++) { const o = q * 4, n = near[o] / 255, v = wide[o] / 255, sky = Math.max(0.2, 1 - 0.55 * Math.pow(v, 0.8) - 0.32 * n), l = Math.min(1, lum[q] * 0.68 + road[o] / 255 * 0.62), dl = Math.hypot(dir[q * 2], dir[q * 2 + 1]) || 1, m = Math.min(1, dl / (lum[q] * 5 + 0.01));
-    out[o] = l * 255; out[o + 1] = Math.max(0, Math.min(1, n * (1 - n) * 4 - 0.12)) * 255; out[o + 2] = sky * 255; out[o + 3] = 255; lum[q] = m; dir[q * 2] /= dl; dir[q * 2 + 1] /= dl; }
-  const mk = data => { const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; return t; };
-  const D2 = N / 2, dd = new Uint8Array(D2 * D2 * 4); for (let z = 0; z < D2; z++) for (let x = 0; x < D2; x++) { const q = (z * 2 + 1) * N + x * 2 + 1, o = (z * D2 + x) * 4; dd[o] = (dir[q * 2] * lum[q] * 0.5 + 0.5) * 255; dd[o + 1] = (dir[q * 2 + 1] * lum[q] * 0.5 + 0.5) * 255; dd[o + 3] = 255; }
-  const td = new THREE.DataTexture(dd, D2, D2, THREE.RGBAFormat); td.minFilter = td.magFilter = THREE.LinearFilter; td.needsUpdate = true;
-  return { map: mk(out), side: td, half };
-}
 
 // a hemisphere light that knows the city: the part of the sky one sees from there, the lamps and the windows at night
 class StreetLight extends THREE.HemisphereLight { constructor(...a) { super(...a); this.isStreetLight = true; } }
@@ -42,6 +21,23 @@ class StreetLightNode extends THREE.HemisphereLightNode {
     builder.context.ambientOcclusion.mulAssign(sky.mul(0.8).add(0.2));
     const from = normalize(vec3(sd.r.mul(2).sub(1).mul(1.6), max(float(0.12), float(5.4).sub(y).mul(0.26)), sd.g.mul(2).sub(1).mul(1.6))), face = saturate(dot(normalWorld, from).mul(0.62).add(0.38)), fall = float(1).div(y.sub(5.2).max(0).mul(0.42).add(1).pow(2));
     const lamps = vec3(1, 0.66, 0.34).mul(c.r).mul(face).mul(fall).mul(S.uLamp), shops = vec3(1, 0.8, 0.55).mul(c.g).mul(saturate(float(1).sub(y.div(6.5)))).mul(S.uLamp).mul(0.55);
+    if (S.env) {
+      /* What a shiny surface sees. The sky comes from the environment map; the buildings, the ground and, at night, the lit windows are found by
+         following the reflected ray over the map of the roofs (alpha of the same picture): a car really reflects the street it is in, a window the
+         house across the road. Six steps, then two halvings; only for what is smooth enough to show it. */
+      const G = S, half = G.half.mul(2), sample = p => G.map.sample(p.div(half).add(0.5)).level(0), sunH = normalize(vec2(G.sun.x, G.sun.z).add(1e-4)), RT = this.light.userData.steps || [3.5, 8, 15, 26, 44];
+      const street = Fn(([p, r]) => {
+        const hl = max(r.xz.length(), 0.04), d = r.xz.div(hl), k = r.y.div(hl), t0 = float(0.6).toVar(), t1 = float(-1).toVar(), out = vec4(0).toVar(), tg = p.y.max(0.05).div(max(k.negate(), 1e-3));
+        for (const t of RT) If(t1.lessThan(0), () => { const H = sample(p.xz.add(d.mul(t))).a.mul(63.75); If(H.greaterThan(max(p.y.add(k.mul(t)), 3)), () => { t1.assign(t); }).Else(() => { t0.assign(t); }); });
+        If(t1.greaterThan(0), () => { for (let i = 0; i < 2; i++) { const m = t0.add(t1).mul(0.5), H = sample(p.xz.add(d.mul(m))).a.mul(63.75); If(H.greaterThan(max(p.y.add(k.mul(m)), 3)), () => { t1.assign(m); }).Else(() => { t0.assign(m); }); } });
+        If(k.lessThan(0).and(tg.lessThan(max(t1, 0).add(step(t1, 0).mul(400)))), () => { const q = p.xz.add(d.mul(min(tg, 60))), e = sample(q); out.assign(vec4(vec3(0.055, 0.054, 0.053).mul(G.amb.add(G.sunC.mul(0.5))).add(vec3(0.075, 0.046, 0.021).mul(e.r).mul(G.uLamp)), 1)); })
+          .ElseIf(t1.greaterThan(0), () => { const q = p.xz.add(d.mul(t1)), e = sample(q), y = p.y.add(k.mul(t1)), u = q.x.add(q.y).mul(0.29), f = y.sub(1.2).div(3.25), w = smoothstep(float(0.28), float(0.36), fract(u)).mul(smoothstep(float(0.92), float(0.84), fract(u))).mul(smoothstep(float(0.2), float(0.26), fract(f))).mul(smoothstep(float(0.95), float(0.88), fract(f))), h = fract(sin(dot(vec2(floor(u), floor(f)), vec2(12.9898, 78.233))).mul(43758.5453)), low = smoothstep(float(4.6), float(3.8), y);
+            const lit = saturate(dot(d.negate(), sunH).mul(1.3)).mul(smoothstep(float(3), float(13), y)), wall = mix(vec3(0.6, 0.52, 0.42), vec3(0.06, 0.075, 0.095), w.mul(0.85)).mul(mix(float(1), float(0.4), low)); out.assign(vec4(wall.mul(G.amb.mul(0.75).add(G.sunC.mul(lit))).add(vec3(1.25, 0.85, 0.45).mul(step(0.58, h).mul(w)).mul(G.lamp0)).add(vec3(1.1, 0.8, 0.5).mul(low).mul(sample(q.sub(d.mul(2.5))).g).mul(G.uLamp).mul(0.35)).add(vec3(0.5, 0.3, 0.13).mul(e.r.mul(G.uLamp).mul(smoothstep(float(9), float(2), y))).mul(0.3)), 1)); });
+        return out;
+      });
+      const see = (n, ro) => { const r = positionViewDirection.negate().reflect(n); return mix(r, n, ro.mul(ro).mul(ro).mul(ro)).normalize().transformDirection(cameraWorldMatrix); }, sheen = (n, ro) => { const r = see(n, ro).toVar(), q = pmremTexture(S.env.value, r, ro).rgb.mul(S.envI).toVar(), o = saturate(float(0.62).sub(ro).mul(5)); q.mulAssign(mix(sky.mul(0.75).add(0.25), float(1), o)); If(o.greaterThan(0.01), () => { const s = street(positionWorld, r); q.assign(mix(q, s.rgb, s.a.mul(o))); }); return q; };
+      builder.context.radiance.addAssign(sheen(normalView, roughness)); builder.context.iblIrradiance.addAssign(pmremTexture(S.env.value, normalWorld, float(1)).rgb.mul(Math.PI).mul(S.envI)); const cc = builder.context.lightingModel.clearcoatRadiance; if (cc) cc.addAssign(sheen(clearcoatNormalView, clearcoatRoughness));
+    }
     builder.context.irradiance.addAssign(mix(this.groundColorNode.mul(mix(float(0.55), float(1), lift)), this.colorNode, up).add(lamps.add(shops).div(sky.mul(0.8).add(0.2))));
   }
 }
@@ -52,11 +48,12 @@ class Caster extends THREE.Object3D { constructor(sh) { super(); this.target = n
 class TwoShadows extends THREE.ShadowBaseNode {
   static get type() { return 'TwoShadows'; }
   constructor(light, near, far, U) { super(light); this.nodes = [shadow(near, near.shadow), shadow(far, far.shadow)]; this.U = U; }
+  updateBefore() {}
   setup(builder) {
     const [n, f] = this.nodes, U = this.U;
     return Fn(() => {
       this.setupShadowPosition(builder); const d = positionWorld.sub(U.at), m = smoothstep(float(0.8), float(0.96), max(abs(dot(d, U.right)), abs(dot(d, U.up))).div(U.half)).toVar(), s = float(1).toVar();
-      If(m.lessThan(0.999), () => { s.assign(n); }); If(m.greaterThan(0.001), () => { s.assign(mix(s, f, m)); }); return s;
+      s.assign(f); If(m.lessThan(0.999), () => { s.mulAssign(mix(n, float(1), m)); }); return s;
     })();
   }
 }
@@ -64,7 +61,7 @@ class TwoShadows extends THREE.ShadowBaseNode {
 /* Times of day. elev / bearing: where the light comes from (the sun, or the moon at night); skyElev: where the sun sits for the colour of the sky;
    lamp: how bright the street lamps are; night: 0..1 (lit windows, lamps, stars); haze: how much the air glows towards the sun. */
 export const DAYS = {
-  day: { elev: 31, bearing: 236, skyElev: 31, sun: 0xffe6c8, power: 6.2, sky: 0xf0ebe2, ground: 0xc9b190, hemi: 2.15, env: 0.36, exposure: 0.76, fog: 0xc6ccd0, glow: 0xffedd0, haze: 0.13, turbidity: 2.6, rayleigh: 1.35, lamp: 0.2, night: 0, city: 0.62 },
+  day: { elev: 31, bearing: 236, skyElev: 31, sun: 0xffe9cf, power: 6.4, sky: 0xe2e8ee, ground: 0xcdbba2, hemi: 2.25, env: 0.55, exposure: 0.78, fog: 0xc6ccd0, glow: 0xffedd0, haze: 0.07, turbidity: 2.6, rayleigh: 1.35, lamp: 0.2, night: 0, city: 0.62 },
   gold: { elev: 10, bearing: 262, skyElev: 7, sun: 0xffab5e, power: 5.0, sky: 0xe6d8dc, ground: 0xb98a5c, hemi: 1.95, env: 0.6, exposure: 0.92, fog: 0xd6b395, glow: 0xffa552, haze: 0.9, turbidity: 5.2, rayleigh: 2.3, lamp: 1.4, night: 0.12, city: 0.6 },
   dusk: { elev: 3.2, bearing: 272, skyElev: 0.8, sun: 0xff7b46, power: 1.7, sky: 0x9aa6d2, ground: 0x7d6668, hemi: 1.6, env: 1.0, exposure: 1.12, fog: 0x6f6b8c, glow: 0xff8a58, haze: 0.8, turbidity: 7, rayleigh: 3.1, lamp: 4.5, night: 0.6, city: 0.3 },
   night: { elev: 44, bearing: 208, skyElev: -9, sun: 0x9fb6ff, power: 0.75, sky: 0x7c86ac, ground: 0x4a4350, hemi: 1.25, env: 1.25, exposure: 1.5, fog: 0x111930, glow: 0x24304f, haze: 0.2, turbidity: 2.2, rayleigh: 0.7, lamp: 8.5, night: 1, city: 0.06 },
@@ -99,8 +96,10 @@ export function makeLight({ renderer, scene, camera, touch }) {
 
   // ---- sun and its two shadow maps ----
   const light = new THREE.DirectionalLight(0xffdfba, 4.1), hemi = new StreetLight(0xf3efe6, 0xcdb593, 0.9); scene.add(light, light.target, hemi);
-  const HN = touch ? 17 : 22, HF = touch ? 85 : 125, mk = (h, px, near, bias, nb, rad) => { const s = new THREE.DirectionalLight().shadow; s.mapSize.set(px, px); Object.assign(s.camera, { left: -h, right: h, top: h, bottom: -h, near, far: 1500 }); s.camera.updateProjectionMatrix(); s.bias = bias; s.normalBias = nb; s.radius = rad; const c = new Caster(s); c.half = h; c.px = px; scene.add(c, c.target); return c; };
-  const near = mk(HN, touch ? 1024 : 2048, 560, -0.00012, 0.018, 1.7), far = mk(HF, touch ? 1024 : 2048, 1, -0.0004, 0.07, 1.3); far.shadow.camera.layers.set(1);        /* only what stands on layer 1 is drawn in the wide map: walls, trees, bodywork */ far.shadow.autoUpdate = false; far.shadow.needsUpdate = true;
+  const HN = touch ? 20 : 26, HF = touch ? 62 : 105, mk = (h, px, near, bias, nb, rad) => { const s = new THREE.DirectionalLight().shadow; s.mapSize.set(px, px); Object.assign(s.camera, { left: -h, right: h, top: h, bottom: -h, near, far: 1500 }); s.camera.updateProjectionMatrix(); s.bias = bias; s.normalBias = nb; s.radius = rad; const c = new Caster(s); c.half = h; c.px = px; scene.add(c, c.target); return c; };
+  /* near: what moves (vehicles, people, the player), a few plain volumes redrawn at every frame. far: what does not (walls, trees, furniture, layer 1),
+     drawn again only when the player has gone some way or something was built: standing still, or rolling on, it costs nothing. */
+  const near = mk(HN, 1024, 560, -0.0002, 0.03, 1.4), far = mk(HF, touch ? 2048 : 4096, 1, -0.0003, 0.05, 1.5); far.shadow.camera.layers.set(1); near.shadow.camera.layers.set(2); far.shadow.autoUpdate = false; far.shadow.needsUpdate = true;
   const U = { at: uniform(new THREE.Vector3()), right: uniform(new THREE.Vector3(1, 0, 0)), up: uniform(new THREE.Vector3(0, 1, 0)), half: uniform(HN) };
   light.castShadow = true; light.shadow.shadowNode = new TwoShadows(light, near, far, U);
   const f0 = new THREE.Vector3(), f1 = new THREE.Vector3(), m4 = new THREE.Matrix4(), Y = new THREE.Vector3(0, 1, 0), O = new THREE.Vector3(); let farN = 0, farX = 1e9, farZ = 1e9;
@@ -109,16 +108,20 @@ export function makeLight({ renderer, scene, camera, touch }) {
     c.target.position.set(x + R.x * dx + V.x * dy, R.y * dx + V.y * dy, z + R.z * dx + V.z * dy); c.position.copy(sun).multiplyScalar(700).add(c.target.position); c.updateMatrixWorld(); c.target.updateMatrixWorld(); if (write) { U.at.value.copy(c.target.position); U.right.value.copy(R); U.up.value.copy(V); }
   };
   // every frame: (cx, cz) is where the player is heading
-  const L = { sun, sky, light, hemi, near, far, glowing, uFog, floor0, FOG, every: touch ? 6 : 4 };
+  const L = { sun, sky, light, hemi, near, far, glowing, uFog, floor0, FOG, stale: true };
   L.aim = (cx, cz) => {
     sky.position.set(cx, 0, cz); sky.updateMatrixWorld();                 // the sky goes along: its far corners would leave the range of the camera
     camera.getWorldDirection(f0); const h = Math.hypot(f0.x, f0.z) || 1, reach = Math.min(HN * 0.62, Math.max(0, HN * 0.62 * (1 - Math.abs(f0.y) * 0.8))), low = camera.position.y < 40; const nx = low ? camera.position.x + f0.x / h * reach : cx, nz = low ? camera.position.z + f0.z / h * reach : cz; put(near, nx, nz, true);
     light.target.position.copy(near.target.position); light.position.copy(near.position); light.target.updateMatrixWorld(); light.updateMatrixWorld();
-    if (++farN >= L.every || Math.hypot(cx - farX, cz - farZ) > 14) { farN = 0; farX = cx; farZ = cz; put(far, cx, cz); far.shadow.needsUpdate = true; }
+    farN++; if (Math.hypot(nx - farX, nz - farZ) > HF * 0.16 || (L.stale && farN > 9)) { farN = 0; farX = nx; farZ = nz; L.stale = false; put(far, nx, nz); far.shadow.needsUpdate = true; }
   };
   // the map of light needs the map of the city: until then every place sees the whole sky
-  const one = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; }, city = hemi.userData.city = { map: texture(one(0, 0, 255)), side: texture(one(128, 128, 0)), half: uniform(1), uLamp: uniform(0) };
-  L.city = D => { const C = cityLight(D, touch); city.map.value = C.map; city.side.value = C.side; city.half.value = C.half; };
+  const one = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 0]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; }, city = hemi.userData.city = { map: texture(one(0, 0, 255)), side: texture(one(128, 128, 0)), half: uniform(1), uLamp: uniform(0), env: null, envI: uniform(1), sun: uniform(sun), sunC: uniform(new THREE.Vector3()), amb: uniform(new THREE.Vector3()), lamp0: uniform(0) }; if (touch) hemi.userData.steps = [4, 11, 26];
+  const pic = (d, n) => { const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; };
+  /* The eye gets used to the shade: in a narrow street the picture opens up by a good half, on a square it closes again. (The camera stays the
+     judge: under a tree or a porch nothing moves.) */
+  let grid = null, open = 1; L.eye = (x, z, y, dt) => { if (!grid || !sk) return; const n = grid.n, h = grid.half * 2, i = Math.max(0, Math.min(n - 1, Math.floor((x / h + 0.5) * n))), j = Math.max(0, Math.min(n - 1, Math.floor((z / h + 0.5) * n))), up = Math.max(0, Math.min(1, (y - 6) / 20)), sky = grid.map[(j * n + i) * 4 + 2] / 255 * (1 - up) + up, want = 1 + Math.max(0, 0.86 - sky) * 1.25 * (1 - 0.75 * sk.night) * (1 - 0.5 * sk.rain); open += (want - open) * Math.min(1, dt * 0.9); renderer.toneMappingExposure = sk.exposure * open; };
+  L.city = C => { grid = C; city.map.value = pic(C.map, C.n); city.side.value = pic(C.side, C.n / 2); city.half.value = C.half; };
 
   // ---- the hours ----
   let day = '', sk = null, skA = null, skB = null, skT = 1, fogK = 1, fogBase = FOG;
@@ -128,10 +131,10 @@ export function makeLight({ renderer, scene, camera, touch }) {
   L.apply = (o, env) => {
     sk = o; const b = o.bearing * Math.PI / 180, e = o.elev * Math.PI / 180, es = o.skyElev * Math.PI / 180; sun.set(Math.sin(b) * Math.cos(e), Math.sin(e), -Math.cos(b) * Math.cos(e)); skySun.set(Math.sin(b) * Math.cos(es), Math.sin(es), -Math.cos(b) * Math.cos(es));
     for (const s of [sky, skyEnv]) { s.turbidity.value = o.turbidity; s.rayleigh.value = o.rayleigh * (s === skyEnv ? 0.55 : 1);        /* the light of the sky, less blue than the sky itself: the ground sends a good part of it back */ s.sunPosition.value.copy(skySun); if (s.cloudCoverage) { s.cloudCoverage.value = o.cloud; s.cloudDensity.value = 0.45 + (o.cloud - 0.42) * 0.8; } }
-    light.color.copy(o.sun); light.intensity = o.power; hemi.color.copy(o.sky); hemi.groundColor.copy(o.ground); hemi.intensity = o.hemi; renderer.toneMappingExposure = o.exposure; fogK = o.fogK; uFog.c.value.copy(o.fog); uFog.g.value.copy(o.glow); uFog.k.value = o.haze; uFog.sun.value.copy(skySun); uFog.d.value = fogBase * fogK; scene.environmentIntensity = o.env;
+    light.color.copy(o.sun); light.intensity = o.power; hemi.color.copy(o.sky); hemi.groundColor.copy(o.ground); hemi.intensity = o.hemi; renderer.toneMappingExposure = o.exposure * open; fogK = o.fogK; uFog.c.value.copy(o.fog); uFog.g.value.copy(o.glow); uFog.k.value = o.haze; uFog.sun.value.copy(skySun); uFog.d.value = fogBase * fogK; city.envI.value = o.env; city.sunC.value.set(o.sun.r, o.sun.g, o.sun.b).multiplyScalar(o.power * 0.24); city.amb.value.set(o.sky.r, o.sky.g, o.sky.b).multiplyScalar(o.hemi * 0.3 + 0.01); city.lamp0.value = Math.max(0, o.night - 0.2) * 1.2;
     floor0.material.color.copy(floorCol).multiplyScalar(Math.max(0.03, o.city * 1.1)).lerp(new THREE.Color(o.city * 0.5, o.city * 0.42, o.city * 0.32), 0.3); town.material.color.copy(o.sun).lerp(o.sky, 0.45).multiplyScalar(o.city * 1.25 + 0.015);
-    uGlow.value = o.night * o.night; hemi.userData.city.uLamp.value = Math.max(0, o.night - 0.18) / 0.82 * 3.1; far.shadow.needsUpdate = true;
-    if (env) { if (!envRT) { envRT = pmrem.fromScene(envScene, 0, 1, 5000, { size: ENV }); scene.environment = envRT.texture; } else pmrem.fromScene(envScene, 0, 1, 5000, { size: ENV, renderTarget: envRT }); }          // (drawn again into the same texture: nothing is allocated, nothing rebinds)
+    uGlow.value = o.night * o.night; hemi.userData.city.uLamp.value = Math.max(0, o.night - 0.18) / 0.82 * 3.1; L.stale = true;
+    if (env) { if (!envRT) { envRT = pmrem.fromScene(envScene, 0, 1, 5000, { size: ENV }); city.env = { value: envRT.texture }; } else pmrem.fromScene(envScene, 0, 1, 5000, { size: ENV, renderTarget: envRT }); }          // (drawn again into the same texture: nothing is allocated, nothing rebinds)
     for (const g of glowing) g(o.lamp, o.night, o.wet, o);
   };
   // set('dusk') jumps there; set('dusk', true) glides there in GLIDE seconds, set('dusk', 8) in eight. rain: 0..1

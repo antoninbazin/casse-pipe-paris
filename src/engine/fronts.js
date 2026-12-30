@@ -3,43 +3,16 @@
 // same drawing (2: around the player, 1: the streets beyond); the far city is made of stand-ins (stream.js).
 // Walls that touch the building next door are not drawn; where a building rises above its neighbour, its flank is bare plaster.
 // A cell of the map is built in slices of a few milliseconds (startCell → step), so riding across town never waits for it.
-import * as THREE from 'three/webgpu';
+import { Color } from 'three/src/math/Color.js';
 import { rng } from './tex.js';
-import { area, inside, ring, simplify } from './city.js';
+import { Buf, Pen, area, inside, ring, simplify, WHITE, UP, DOWN } from './geo.js';
+import { CUT, MATTER } from './layers.js';
 import { DOOR, TRADES, WIN } from './fronttex.js';
 
-const GROUND_H = 4.2, FLOOR_H = 3.1, ROOF_H = 3.3, BAY = 3.0, WHITE = [1, 1, 1], UP = [0, 1, 0], DOWN = [0, -1, 0];
-export const rgb = hex => new THREE.Color(hex).toArray();
+const GROUND_H = 4.2, FLOOR_H = 3.1, ROOF_H = 3.3, BAY = 3.0;
+export const rgb = hex => new Color(hex).toArray();
 
-// quads into typed arrays: position, normal, uv, colour, and an index (a third of the memory of the old triangle lists)
-class Buf {
-  constructor(n = 512) { this.nv = this.ni = 0; this.P = new Float32Array(n * 3); this.N = new Int8Array(n * 4); this.U = new Float32Array(n * 2); this.C = new Uint8Array(n * 4); this.I = new Uint32Array(n * 2); }
-  room(v, i) { if (this.nv + v > this.P.length / 3) { const n = Math.max(this.P.length / 3 * 2, this.nv + v), up = (T, a, k) => { const b = new T(n * k); b.set(a); return b; }; this.P = up(Float32Array, this.P, 3); this.N = up(Int8Array, this.N, 4); this.U = up(Float32Array, this.U, 2); this.C = up(Uint8Array, this.C, 4); } if (this.ni + i > this.I.length) { const b = new Uint32Array(Math.max(this.I.length * 2, this.ni + i)); b.set(this.I); this.I = b; } }
-  v(x, y, z, n, u, v, c) { const k = this.nv++, P = this.P, N = this.N, C = this.C; P[k * 3] = x; P[k * 3 + 1] = y; P[k * 3 + 2] = z; N[k * 4] = n[0] * 127; N[k * 4 + 1] = n[1] * 127; N[k * 4 + 2] = n[2] * 127; this.U[k * 2] = u; this.U[k * 2 + 1] = v; C[k * 4] = Math.min(255, c[0] * 255); C[k * 4 + 1] = Math.min(255, c[1] * 255); C[k * 4 + 2] = Math.min(255, c[2] * 255); C[k * 4 + 3] = 255; return k; }
-  // a, b along the bottom, c above b, d above a
-  quad(a, b, c, d, n, u0, v0, u1, v1, col) {
-    this.room(4, 6); const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2], fx = c[0] - a[0], fy = c[1] - a[1], fz = c[2] - a[2], k = this.v(a[0], a[1], a[2], n, u0, v0, col); this.v(b[0], b[1], b[2], n, u1, v0, col); this.v(c[0], c[1], c[2], n, u1, v1, col); this.v(d[0], d[1], d[2], n, u0, v1, col);
-    const I = this.I; let i = this.ni; if ((ey * fz - ez * fy) * n[0] + (ez * fx - ex * fz) * n[1] + (ex * fy - ey * fx) * n[2] < 0) { I[i++] = k; I[i++] = k + 2; I[i++] = k + 1; I[i++] = k; I[i++] = k + 3; I[i++] = k + 2; } else { I[i++] = k; I[i++] = k + 1; I[i++] = k + 2; I[i++] = k; I[i++] = k + 2; I[i++] = k + 3; } this.ni = i;
-  }
-  tri(a, b, c, n, ua, ub, uc, col) {
-    this.room(3, 3); const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2], fx = c[0] - a[0], fy = c[1] - a[1], fz = c[2] - a[2], k = this.v(a[0], a[1], a[2], n, ua[0], ua[1], col); this.v(b[0], b[1], b[2], n, ub[0], ub[1], col); this.v(c[0], c[1], c[2], n, uc[0], uc[1], col);
-    const I = this.I, s = (ey * fz - ez * fy) * n[0] + (ez * fx - ex * fz) * n[1] + (ex * fy - ey * fx) * n[2] < 0; I[this.ni++] = k; I[this.ni++] = s ? k + 2 : k + 1; I[this.ni++] = s ? k + 1 : k + 2;
-  }
-  box(cx, y0, cz, ux, uz, L, H, W, col, k = 0.5) {
-    const vx = -uz, vz = ux, P = (a, b, y) => [cx + ux * a * L / 2 + vx * b * W / 2, y, cz + uz * a * L / 2 + vz * b * W / 2], y1 = y0 + H;
-    this.quad(P(-1, -1, y0), P(1, -1, y0), P(1, -1, y1), P(-1, -1, y1), [-vx, 0, -vz], 0, 0, L * k, H * k, col); this.quad(P(-1, 1, y0), P(1, 1, y0), P(1, 1, y1), P(-1, 1, y1), [vx, 0, vz], 0, 0, L * k, H * k, col);
-    this.quad(P(-1, -1, y0), P(-1, 1, y0), P(-1, 1, y1), P(-1, -1, y1), [-ux, 0, -uz], 0, 0, W * k, H * k, col); this.quad(P(1, -1, y0), P(1, 1, y0), P(1, 1, y1), P(1, -1, y1), [ux, 0, uz], 0, 0, W * k, H * k, col);
-    this.quad(P(-1, -1, y1), P(1, -1, y1), P(1, 1, y1), P(-1, 1, y1), UP, 0, 0, L * k, W * k, col);
-  }
-  mesh(mat, cast) {
-    if (!this.ni) return null; const g = new THREE.BufferGeometry(), n = this.nv; g.setAttribute('position', new THREE.BufferAttribute(this.P.slice(0, n * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.N.slice(0, n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(this.U.slice(0, n * 2), 2)); g.setAttribute('color', new THREE.BufferAttribute(this.C.slice(0, n * 4), 4, true));
-    g.setIndex(new THREE.BufferAttribute(n > 65535 ? this.I.slice(0, this.ni) : new Uint16Array(this.I.subarray(0, this.ni)), 1)); g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); return m;
-  }
-}
-function cap(buf, outer, holes, y, n, col, tile) {
-  const v2 = r => r.map(p => new THREE.Vector2(p[0], p[1])), all = outer.concat(...holes), faces = THREE.ShapeUtils.triangulateShape(v2(outer), holes.map(v2));
-  for (const f of faces) { const a = all[f[0]], b = all[f[1]], c = all[f[2]]; buf.tri([a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], n, [a[0] / tile, a[1] / tile], [b[0] / tile, b[1] / tile], [c[0] / tile, c[1] / tile], col); }
-}
+const cap = (pen, outer, holes, y, n, col, tile) => pen.cap(outer, holes, y, n, col, tile);
 // consecutive edges that turn gently form one "front": windows are spread over the whole front, round corners included
 function fronts(r, sign, hid) {
   const n = r.length, E = [];
@@ -63,15 +36,15 @@ function inset(r, sign, dOf) {
   return out;
 }
 
-/* makeFronts(list, M, env): list every building of the map, M the materials, env what the builder may ask about the street
+/* makeFronts(list, env): list every building of the map, env what the builder may ask about the street
    { free(x, z, r): a spot of pavement with nothing on it, props: the photographed objects by name }. */
-export function makeFronts(list, M, env = {}) {
+export function makeFronts(list, env = {}) {
   const GC = 40, grid = new Map(); for (const b of list) { if (b.ghost) continue; const p = b.p; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); } const q = { b, x0, x1, z0, z1, r: null }; for (let i = Math.floor(x0 / GC); i <= Math.floor(x1 / GC); i++) for (let j = Math.floor(z0 / GC); j <= Math.floor(z1 / GC); j++) { const k = i * 8192 + j; let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(q); } }
   // how high the neighbours stand against (x, z); 0: open air
   const against = (x, z, self) => { const l = grid.get(Math.floor(x / GC) * 8192 + Math.floor(z / GC)); let h = 0; if (l) for (const q of l) if (q.b !== self && q.b.h > h && (q.b.m || 0) < 4 && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && inside(x, z, q.r || (q.r = ring(q.b.p)))) h = q.b.h; return h; };
 
-  function building(b, C, r, lvl, spots) {
-    const outer = b.k ? ring(b.p) : simplify(ring(b.p), 0.32), holes = (b.o || []).map(ring), base = b.m || 0, h = b.h, sg = Math.sign(area(outer)) || 1, at = k => { let q = C.get(k); if (!q) C.set(k, q = new Buf()); return q; }, hero = lvl > 1 && !b.ghost;
+  function building(b, C, r, lvl, spots, plates) {
+    const outer = b.k ? ring(b.p) : simplify(ring(b.p), 0.32), holes = (b.o || []).map(ring), base = b.m || 0, h = b.h, sg = Math.sign(area(outer)) || 1, at = C.at, hero = lvl > 1 && !b.ghost;
     const hid = (a, q, len, nx, nz) => { let m = 1e9; for (const t of len > 3.5 ? [0.12, 0.5, 0.88] : [0.5]) { m = Math.min(m, against(a[0] + (q[0] - a[0]) * t + nx * 0.4, a[1] + (q[1] - a[1]) * t + nz * 0.4, b)); if (!m) return 0; } return m; }, rings = [[outer, sg]].concat(holes.map(hh => [hh, -(Math.sign(area(hh)) || 1)]));
     if (b.k || h - base < 5.5) {                                           // monument stone, or a low plain building
       const PT = b.k ? 4 : 9, buf = at(b.k ? 'st' : 'pl'), t = 0.9 + r() * 0.14, col = b.k ? WHITE : [t, t * 0.985, t * 0.95];
@@ -115,10 +88,11 @@ export function makeFronts(list, M, env = {}) {
     const shop = (R, bw) => {
       const { e, s0, s1 } = R, T = TRADES[R.tr], n = [e.n[0], 0, e.n[1]], wd = at('wood'), c = rgb(T[1]), cl = [c[0] * 1.35 + 0.02, c[1] * 1.35 + 0.02, c[2] * 1.35 + 0.02], yB = Math.min(3.06, g - 1.0), yT = yB + 0.6, D = hero ? 0.12 : 0.02, sill = 0.42, flat = (buf, a, b2, y1, y2, o, cc) => buf.quad(pt(e, a, o, y1), pt(e, b2, o, y1), pt(e, b2, o, y2), pt(e, a, o, y2), n, 0, 0, (b2 - a) / 2, (y2 - y1) / 2, cc);
       if (hero) slab(wd, e, s0, s1, yB, yT - yB, D, c, 0); else flat(wd, s0, s1, yB, yT, D, c); if (hero) { slab(wd, e, s0 - 0.04, s1 + 0.04, yT, 0.07, D + 0.09, cl, 0); slab(wd, e, s0 - 0.02, s1 + 0.02, 0, sill, 0.05, c, -0.1); } else flat(wd, s0, s1, 0, sill, 0.015, c);
-      { const wS = Math.min(2.7, s1 - s0 - 0.3), hS = wS / 5.02, m = (s0 + s1) / 2, i = R.tr, u0 = (i % 2) * 0.5, v1 = 1 - Math.floor(i / 2) * 0.1; at('sign').quad(pt(e, m - wS / 2, D + 0.012, (yB + yT) / 2 - hS / 2), pt(e, m + wS / 2, D + 0.012, (yB + yT) / 2 - hS / 2), pt(e, m + wS / 2, D + 0.012, (yB + yT) / 2 + hS / 2), pt(e, m - wS / 2, D + 0.012, (yB + yT) / 2 + hS / 2), n, sgn(e) ? u0 : u0 + 0.5, v1 - 0.1, sgn(e) ? u0 + 0.5 : u0, v1, WHITE); }
+      { const wS = Math.min(2.7, s1 - s0 - 0.3), hS = wS / 5.02, m = (s0 + s1) / 2, i = R.tr, u0 = (i % 2) * 0.5, v1 = 1 - (Math.floor(i / 2) % 5) * 0.2; at(i > 9 ? 'sign2' : 'sign').quad(pt(e, m - wS / 2, D + 0.012, (yB + yT) / 2 - hS / 2), pt(e, m + wS / 2, D + 0.012, (yB + yT) / 2 - hS / 2), pt(e, m + wS / 2, D + 0.012, (yB + yT) / 2 + hS / 2), pt(e, m - wS / 2, D + 0.012, (yB + yT) / 2 + hS / 2), n, sgn(e) ? u0 : u0 + 0.5, v1 - 0.2, sgn(e) ? u0 + 0.5 : u0, v1, WHITE); }
       const deep = hero ? -0.1 : 0.01, nb = R.q - R.j + 1, seed = hue(R.j * 31 + R.tr);
       // the panes: uv in metres from the left of the room, colour = kind of room, chance, lit
-      at('shop').quad(pt(e, s0, deep, sill * 0.98), pt(e, s1, deep, sill * 0.98), pt(e, s1, deep, yB), pt(e, s0, deep, yB), n, sgn(e) ? 0 : s1 - s0, sill, sgn(e) ? s1 - s0 : 0, yB, [(T[4] + 0.5) / 8, seed, (s1 - s0) / 12]);
+      if (hero) at('shop').quad(pt(e, s0, deep, sill * 0.98), pt(e, s1, deep, sill * 0.98), pt(e, s1, deep, yB), pt(e, s0, deep, yB), n, sgn(e) ? 0 : s1 - s0, sill, sgn(e) ? s1 - s0 : 0, yB, [(T[4] + 0.5) / 8, seed, (s1 - s0) / 12]);
+      else { const u0 = seed * 7, u1 = u0 + (s1 - s0) / 9.6, v = 1 - (T[4] + 1) / 8; at('far').quad(pt(e, s0, deep, sill * 0.98), pt(e, s1, deep, sill * 0.98), pt(e, s1, deep, yB), pt(e, s0, deep, yB), n, sgn(e) ? u0 : u1, v + 0.004, sgn(e) ? u1 : u0, v + 0.121, WHITE); }          // further off: the same room as a flat picture
       if (hero) {
         for (let k = 0; k <= nb; k++) { const s = s0 + (s1 - s0) * k / nb, a = Math.max(s0, s - 0.09), b2 = Math.min(s1, s + 0.09); slab(wd, e, a, b2, sill, yB - sill, k === 0 || k === nb ? 0.07 : 0.02, c, -0.1); }
         const dk = Math.floor(seed * nb), dl = s0 + (s1 - s0) * dk / nb + 0.14 + (bw - 1.5) * 0.5, dr = dl + 0.96; for (const s of [dl, dr]) slab(wd, e, s - 0.035, s + 0.035, 0.03, yB - 0.03, 0.0, cl, -0.1); slab(wd, e, dl, dr, 2.2, 0.07, 0.0, cl, -0.1); flat(wd, dl, dr, 0.03, 0.4, 0.056, cl); slab(at('brass'), e, dl + 0.1, dl + 0.13, 0.95, 0.5, 0.05, [1, 0.86, 0.5], 0.0);
@@ -148,7 +122,7 @@ export function makeFronts(list, M, env = {}) {
         if (!ri && !b.ghost && mans) running(f, top + 0.07, 0.36, 0.25, false);
         for (let k = 0; k < floors; k++) { const Y = y0 + g + k * fh, bal = kind === 'plain' ? (k * 3 + seedS) % 4 === 1 : (k === 1 && floors >= 3) || (k === floors - 1 && floors >= 5); storey(at(K[bal && kind !== 'plain' ? 1 : 0]), f, Y, Y + fh, n4, o() + 4 * ((k * 7 + Math.floor(w * 61)) % 61), col, ri && lvl < 2 ? null : win, !bal && kind !== 'glass' && kind !== 'plain'); /* whole textures further along: same picture, another set of lit windows at night */ if (bal && !ri && !b.ghost && kind !== 'glass') running(f, Y + 0.1, 0.55, 0.14, true); }
         // the name of the street, near each corner of the block
-        if (hero && !ri && g && f.L > 5 && env.plaque) { const E0 = f.e[0], E1 = f.e[f.e.length - 1], yP = kind === 'glass' || g < 3.95 ? g + 0.32 : g - 0.42; for (const [e, s, k] of [[E0, E0.s + 0.95, 0], [E1, E1.s + E1.len - 0.95, 1]]) { if (e.len < 2.2 || !open2(e, k)) continue; const p = pt(e, s, 4, 0), nm = env.street(p[0], p[2]); if (!nm) continue; const [u, v] = env.plaque.plate(nm), l = sgn(e) ? u : u + env.plaque.w, q = sgn(e) ? u + env.plaque.w : u; at('plaque').quad(pt(e, s - 0.5, 0.05, yP - 0.17), pt(e, s + 0.5, 0.05, yP - 0.17), pt(e, s + 0.5, 0.05, yP + 0.17), pt(e, s - 0.5, 0.05, yP + 0.17), [e.n[0], 0, e.n[1]], l, v, q, v + env.plaque.h, WHITE); } }
+        if (hero && !ri && g && f.L > 5 && plates) { const E0 = f.e[0], E1 = f.e[f.e.length - 1], yP = kind === 'glass' || g < 3.95 ? g + 0.32 : g - 0.42; for (const [e, s, k] of [[E0, E0.s + 0.95, 0], [E1, E1.s + E1.len - 0.95, 1]]) { if (e.len < 2.2 || !open2(e, k)) continue; const p = pt(e, s, 4, 0), nm = env.street(p[0], p[2]); if (nm) plates.push([nm, pt(e, s - 0.5, 0.05, yP), pt(e, s + 0.5, 0.05, yP), [e.n[0], 0, e.n[1]], sgn(e)]); } }
         if (mans) attic(f, ri, n4, o());
         if (hero && !ri && f.L > 4) { const e = f.e[0]; slab(at('pl'), e, e.s + 0.1, e.s + 0.22, 0.2, top - 0.4, 0.13, [0.46, 0.5, 0.52]); }          // a rainwater pipe down the end of the front
       }
@@ -168,17 +142,29 @@ export function makeFronts(list, M, env = {}) {
     else if (!lift) { let x = 0, z = 0; for (const p of outer) { x += p[0] / outer.length; z += p[1] / outer.length; } if (inside(x, z, outer) && !holes.some(q => inside(x, z, q)) && Math.abs(area(outer)) > 120) { const d = fronts(outer, sg)[0]; const u = d ? d.e[0].d : [1, 0]; pl.box(x, h, z, u[0], u[1], 4.5, 2.6, 3.2, [0.7, 0.7, 0.68]); pl.box(x + u[0] * 4.2, h, z + u[1] * 4.2, u[0], u[1], 1.8, 1.2, 1.4, [0.62, 0.64, 0.66]); } for (const f of fronts(outer, sg)) for (const e of f.e) if (e.len > 1) { at('st').quad(pt(e, e.s, 0, h), pt(e, e.s + e.len, 0, h), pt(e, e.s + e.len, 0, h + 0.7), pt(e, e.s, 0, h + 0.7), [e.n[0], 0, e.n[1]], 0, 0, e.len / 4, 0.17, col); at('st').quad(pt(e, e.s, -0.2, h), pt(e, e.s + e.len, -0.2, h), pt(e, e.s + e.len, -0.2, h + 0.7), pt(e, e.s, -0.2, h + 0.7), [-e.n[0], 0, -e.n[1]], 0, 0, e.len / 4, 0.17, col); } }
   }
 
-  const NOCAST = { plaque: 1, rail: 1, rails: 1, shop: 1, sign: 1, lampS: 1 }, BIG = { s0: 1, s1: 1, k0: 1, p0: 1, w0: 1, w1: 1, gA: 1, gB: 1, gC: 1, gD: 1, st: 1, pl: 1, rf: 1, zn: 1, awn: 1 };        // (BIG: also drawn in the wide shadow map, layer 1)
-  // a cell of the map: step(ms) works for so long and answers true when group is ready
-  return function startCell(cell, seed, lvl) {
-    const C = new Map(), r = rng(seed), spots = lvl > 1 && env.free ? [] : null, J = { group: null, lvl, i: 0 };
-    J.step = (ms = 1e9) => {
-      const t0 = performance.now(); while (J.i < cell.length) { building(cell[J.i++], C, r, lvl, spots); if (performance.now() - t0 > ms) return false; }
-      if (!J.group) { J.parts = [...C]; J.group = new THREE.Group(); }
-      while (J.parts.length) { const [k, buf] = J.parts.pop(), m = buf.mesh(M[k], !NOCAST[k]); if (m) { if (BIG[k]) m.layers.enable(1); J.group.add(m); } if (performance.now() - t0 > ms && J.parts.length) return false; }
-      if (spots && spots.length) { const by = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), s3 = new THREE.Vector3(); for (const s of spots) { let l = by.get(s[0]); if (!l) by.set(s[0], l = []); l.push(s); } for (const [k, l] of by) for (const part of env.props[k] || []) { const im = new THREE.InstancedMesh(part.geo, part.mat, l.length); l.forEach((s, i) => im.setMatrixAt(i, m4.compose(v.set(s[1], 0.15, s[2]), q.setFromAxisAngle(Y, s[3]), s3.setScalar(s[4])))); im.userData.shared = true; im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); J.group.add(im); } }
-      return true;
-    };
-    return J;
+  /* A cell of the map, whole: { solid, cut, shop } (buffers ready for the graphics card; cut has holes, shop has rooms behind the glass),
+     spots (what stands on the pavement: [kind, x, z, angle, scale]) and plates (the names of the streets: [name, left end, right end, normal, reads left to right]). */
+  return function cell(blds, seed, lvl) {
+    const solid = new Buf(8192), cut = new Buf(1024), shop = new Buf(64), pens = {}, spots = lvl > 1 ? [] : null, plates = lvl > 1 && env.street ? [] : null, r = rng(seed), C = { at: k => pens[k] || (pens[k] = new Pen(k === 'shop' ? shop : CUT[k] ? cut : solid, MATTER[k] || { l: 0 })) };
+    for (const b of blds) building(b, C, r, lvl, spots, plates); return { solid: solid.out(), cut: cut.out(), shop: shop.out(), spots, plates };
   };
+}
+
+/* The town seen from afar: plain volumes with the same stone, the same rows of windows and a dark band of shops, a few triangles per building.
+   Several cells share one buffer; ranges says which part of the index belongs to which cell, so that a cell shown in detail can be left out. */
+const lane = { stone: { l: MATTER.s0.l, k: 1 }, plain: { l: MATTER.p0.l, k: 1 }, glass: { l: MATTER.w0.l, k: 1 }, pl: MATTER.pl, st: MATTER.st, zn: MATTER.zn, far: MATTER.far, rf: { ...MATTER.rf } };
+export function farTile(cells) {
+  const B = new Buf(4096), P = {}, ranges = []; for (const k in lane) P[k] = new Pen(B, lane[k]);
+  for (const c of cells) {
+    const i0 = B.ni; c.list.forEach((b, bi) => {
+      const r = b.k ? ring(b.p) : simplify(ring(b.p), 0.6), base = b.m || 0, h = b.h, sg = Math.sign(area(r)) || 1, hs = ((bi * 37) % 19) / 19, t = 0.86 + hs * 0.16, wall = [t, t * 0.985, t * 0.94], tall = h - base >= 8 && !b.k, mans = h >= 13 && !b.y && base < 2.5 && !b.k, top = mans ? h - ROOF_H : h, g = tall && base < 2.5 ? Math.min(GROUND_H, (top - base) * 0.5) : 0, floors = Math.max(1, Math.round((top - base - g) / FLOOR_H)), up = P[b.y === 1 ? 'glass' : b.y === 2 ? 'plain' : 'stone']; let s0 = Math.floor(hs * 40) * 3;
+      for (let n = 0, m = r.length - 1; n < r.length; m = n++) { const a = r[m], q = r[n], dx = q[0] - a[0], dz = q[1] - a[1], l = Math.hypot(dx, dz) || 1, N = [dz / l * sg, 0, -dx / l * sg], s1 = s0 + l, W = (pen, y0, y1, c2, u0, v0, u1, v1) => pen.quad([a[0], y0, a[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [a[0], y1, a[1]], N, u0, v0, u1, v1, c2);
+        if (!tall) W(P[b.k ? 'st' : 'pl'], base, h, wall, s0 / 6, base / 6, s1 / 6, h / 6);
+        else { if (g) W(P.far, base, base + g, [0.42, 0.42, 0.42], s0 / 9.6, 0.13 + (bi % 6) * 0.125, s1 / 9.6, 0.24 + (bi % 6) * 0.125); W(up, base + g, top, wall, s0 / 12, 0, s1 / 12, floors); if (mans) W(P.rf, top, h, [0.8, 0.84, 0.9], s0 / 12, 0, s1 / 12, 1); }
+        s0 = s1; }
+      P[b.k ? 'st' : 'zn'].cap(r, [], h, UP, b.k ? wall : mans ? [0.5, 0.55, 0.61] : [0.56, 0.55, 0.53], 4);
+    });
+    ranges.push([c.i, c.j, i0, B.ni - i0]);
+  }
+  const o = B.out(); return o && { ...o, ranges };
 }

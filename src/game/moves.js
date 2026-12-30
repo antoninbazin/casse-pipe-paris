@@ -2,7 +2,7 @@
 // friend who brings the bike over. All three move the player on foot; the bike stays where it was left until it is sent for.
 import * as THREE from 'three/webgpu';
 import { METRO, TICKET, TAXI, FETCH } from '../content/moves.js';
-import { pointIndex } from '../engine/city.js';
+import { pointIndex } from '../engine/geo.js';
 
 export function makeMoves(X, scene) {
   const { G, world, nav, foot, ride, bike, ui } = X, { el, btn } = ui, V = { stations: [], TICKET, FETCH };

@@ -1,5 +1,5 @@
 // Riding: inputs, a small motorcycle model (speed, lean, grip limit), contacts with walls and traffic, and falls.
-import { inside } from './city.js';
+import { inside } from './geo.js';
 
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // closest point of segment a-b to p; returns [x, z, distance]
