@@ -43,14 +43,17 @@ export function buildRider(m, look = {}, lod = 0, pose0 = null) {
     bag.add(head, m.visor, sph(0.098, 0.03, 0.108, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.3, Math.PI * 0.4, 12, 4), 0, hy + 0.012, hz + 0.008);          // sunglasses
     bag.add(head, m.black, box(0.2, 0.012, 0.07, 0.005), 0, hy + 0.055, hz + 0.135, 0.2);                                                                    // peak
   } else {
-    bag.add(head, m.helmet, ell(0.123, 0.134, 0.148, lod ? 10 : 18), 0, hy, hz); bag.add(head, m.helmet, ell(0.104, 0.062, 0.1, 10), 0, hy - 0.078, hz + 0.058);   // shell and chin bar
+    // one shell with its chin bar: a ball whose lower front is drawn forward. shellAt(k, …) also gives the pieces that follow its shape (visor, stripe)
+    const shellAt = (k, a0, a1, t0, t1, ws, hs) => { const g = new THREE.SphereGeometry(1, ws, hs, a0, a1, t0, t1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const chin = Math.max(0, z) * Math.max(0, Math.min(1, (0.05 - y) / 0.6)), back = Math.max(0, -z) * Math.max(0, -y); p.setXYZ(i, x * (0.122 - 0.012 * Math.max(0, -y)) * k, y * 0.136 * k - 0.012 * chin, z * (0.148 + 0.004 * chin) * k + 0.034 * chin - 0.012 * back); } g.computeVertexNormals(); return g; };
+    bag.add(head, m.helmet, shellAt(1, 0, Math.PI * 2, 0, Math.PI * 0.86, lod ? 12 : 26, lod ? 8 : 18), 0, hy, hz);
     if (type === 'cross') {
       bag.add(head, m.helmet, loft([[hz + 0.06, hy - 0.085, 0.17, 0.085, 2.6], [hz + 0.15, hy - 0.092, 0.12, 0.07, 2.6], [hz + 0.2, hy - 0.098, 0.05, 0.045, 2.4]], { n: 8, sub: 2 }));            // long chin guard
       bag.add(head, m.paint2 || m.helmet, loft([[hz + 0.02, hy + 0.118, 0.2, 0.012, 3], [hz + 0.14, hy + 0.128, 0.19, 0.012, 3], [hz + 0.25, hy + 0.118, 0.13, 0.01, 3]], { n: 6, sub: 2 }));         // peak
       bag.add(head, m.black, sph(0.127, 0.139, 0.153, Math.PI * 0.16, Math.PI * 0.68, Math.PI * 0.37, Math.PI * 0.17, 14, 4), 0, hy, hz); bag.add(head, m.visor, sph(0.129, 0.141, 0.156, Math.PI * 0.24, Math.PI * 0.52, Math.PI * 0.39, Math.PI * 0.13, 12, 3), 0, hy, hz);   // goggles
     } else {
-      bag.add(head, m.visor, sph(0.126, 0.138, 0.153, Math.PI * 0.17, Math.PI * 0.66, Math.PI * 0.34, Math.PI * 0.2, 16, 5), 0, hy, hz);
-      if (!lod) { for (const s of [-1, 1]) bag.add(head, m.black, new THREE.CylinderGeometry(0.02, 0.02, 0.012, 10).rotateZ(Math.PI / 2), s * 0.121, hy + 0.012, hz + 0.02); bag.add(head, m.paint2 || m.helmet, box(0.05, 0.016, 0.12, 0.007), 0, hy + 0.128, hz - 0.03, -0.12); }
+      bag.add(head, m.black, shellAt(1.012, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.315, Math.PI * 0.265, lod ? 8 : 18, lod ? 3 : 6), 0, hy, hz); bag.add(head, m.visor, shellAt(1.028, Math.PI * 0.14, Math.PI * 0.72, Math.PI * 0.33, Math.PI * 0.235, lod ? 8 : 18, lod ? 3 : 6), 0, hy, hz);
+      if (!lod) { bag.add(head, m.paint2 || m.black, shellAt(1.008, Math.PI * 0.40, Math.PI * 0.20, 0, Math.PI * 0.3, 6, 7), 0, hy, hz); bag.add(head, m.black, shellAt(1.014, Math.PI * 0.42, Math.PI * 0.16, Math.PI * 0.66, Math.PI * 0.07, 6, 2), 0, hy, hz); }
+      if (!lod) { for (const s of [-1, 1]) bag.add(head, m.helmet, new THREE.CylinderGeometry(0.021, 0.024, 0.008, 14).rotateZ(-s * Math.PI / 2), s * 0.121, hy + 0.016, hz + 0.024); bag.add(head, m.paint2 || m.helmet, box(0.05, 0.016, 0.12, 0.007), 0, hy + 0.128, hz - 0.03, -0.12); }
     }
     if (!lod) bag.add(head, m.black, new THREE.TorusGeometry(0.098, 0.017, 6, 16).rotateX(Math.PI / 2).scale(1, 1, 1.12), 0, hy - 0.118, hz + 0.006);         // neck roll
   }

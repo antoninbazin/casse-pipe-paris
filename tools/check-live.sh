@@ -14,7 +14,7 @@ while :; do
 done
 sh build.sh >/dev/null && SITE_URL="$SITE" sh tools/site.sh >/dev/null || { echo "local build failed"; exit 1; }
 tmp=$(mktemp -d); bad=0
-for f in v2/app.js v2/paris.json v2/props.json v2/manifest.json v2/share.jpg v2/icon-192.png v2/icon-512.png v2/tex/asphalt_d.jpg game.js config.js three.min.js peerjs.min.js; do
+for f in v2/app.js v2/paris.bin v2/props.glb v2/manifest.json v2/share.jpg v2/icon-192.png v2/icon-512.png v2/tex/asphalt_d.webp v2/tex/leaves.webp game.js config.js three.min.js peerjs.min.js; do
   curl -s --compressed -o "$tmp/x" "$SITE/$f?t=$(date +%s)"
   if cmp -s "$tmp/x" "dist/$f"; then echo "same  $f"; else echo "DIFF  $f"; bad=1; fi
 done

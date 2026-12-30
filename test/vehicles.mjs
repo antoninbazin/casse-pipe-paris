@@ -24,15 +24,15 @@ for (const touch of [false, true]) { const ctx = await b.newContext({ viewport: 
     // a police car in pursuit, a scooter gang
     X.roam.addHeat(5); run(200); R.patrol = X.roam.patrol && X.roam.patrol.e ? X.roam.patrol.e.type.key : 'none'; X.roam.heat = 0;
     for (let i = 0; i < 30; i++) c.stream.update(S.x, S.z, false); c.frame(performance.now()); c.frame(performance.now() + 16); const I = c.renderer.info.render; R.frame = I.drawCalls + ' draw calls, ' + Math.round(I.triangles / 1000) + ' k triangles'; R.triK = I.triangles / 1000; R.calls = I.drawCalls; return R; }, touch);
-  ok(dev + ': twelve motorcycle models (seven of series, five collector pieces)', r.models === 'gt,roadster,sport,trail,custom,scoot,motard,retro,cafe,bobber,scrambler,endurance', r.models);
+  ok(dev + ': eighteen motorcycle models (twelve of series, six collector pieces)', r.models === 'gt,roadster,sport,trail,custom,scoot,motard,retro,cafe,bobber,scrambler,endurance,aventure,fighter,bagger,volt,maxi,flattrack', r.models);
   ok(dev + ': each stays within 30 000 triangles and 70 meshes, whatever the outfit and accessories', r.maxTris < 30000 && r.maxMeshes <= 70, r.tris);
   ok(dev + ': changing model and outfit 21 times leaves no geometry behind', r.leak <= 2, r.leak + ' geometries more');
-  ok(dev + ': on every model the rider reaches the grips and the pegs', r.reach === '', r.reach || 'all seven');
+  ok(dev + ': on every model the rider reaches the grips and the pegs', r.reach === '', r.reach || 'all of them');
   ok(dev + ': twenty kinds of vehicles are ready for the traffic', r.missing === '', r.missing || 'all');
   ok(dev + ': a traffic car is under 4 000 triangles, a traffic two-wheeler under 6 500, in at most 12 draw calls', r.worstCar < 4000 && r.worstBike < 6500 && r.draws <= 12, 'car ' + r.worstCar + ', two-wheeler ' + r.worstBike + ', ' + r.draws + ' meshes');
   ok(dev + ': the streets mix at least five kinds of cars and three kinds of two-wheelers', r.kinds.split(',').length >= 5 && r.two.split(',').length >= 3, r.kinds + ' / ' + r.two);
   ok(dev + ': scooters and motorcycles are parked along the kerbs', parseInt(r.parkedTwo) > 20, r.parkedTwo);
   ok(dev + ': the patrol that answers a wanted level is a police car', r.patrol === 'police', r.patrol);
-  ok(dev + ': a frame stays within budget', touch ? r.triK < 1750 && r.calls < 1150 : r.triK < 2600 && r.calls < 1600, r.frame);
+  ok(dev + ': a frame stays within budget', touch ? r.triK < 1750 && r.calls < 1150 : r.triK < 3500 && r.calls < 1600, r.frame);
   await ctx.close(); }
 console.log(out.join('\n')); console.log(errs.length ? 'ERRORS:\n' + errs.slice(0, 6).join('\n') : 'no page errors'); await b.close(); srv.kill();

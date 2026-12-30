@@ -3,9 +3,13 @@
 import * as THREE from 'three/webgpu';
 
 export const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+export const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const grey = v => { const g = Math.max(0, Math.min(255, Math.round(v * 255))); return `rgb(${g},${g},${g})`; };
 const orm = (r, m) => `rgb(0,${Math.round(Math.max(0, Math.min(1, r)) * 255)},${Math.round(Math.max(0, Math.min(1, m)) * 255)})`;
+
+// the photographed grain: brightness around its own average, -1..1
+let GRAIN = null;
+export function setGrain(img) { try { const S = 512, c = cv(S, S), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, S, S); const p = g.getImageData(0, 0, S, S).data, d = new Float32Array(S * S); let m = 0; for (let i = 0; i < d.length; i++) { d[i] = (p[i * 4] + p[i * 4 + 1] + p[i * 4 + 2]) / 3; m += d[i] / d.length; } for (let i = 0; i < d.length; i++) d[i] = (d[i] - m) / m; GRAIN = { d, s: S }; } catch (e) { GRAIN = null; } }
 
 export class Painter {
   constructor(w, h) {
@@ -37,15 +41,22 @@ export class Painter {
     for (let i = 0; i < n; i++) { const x = r() * this.w, y = r() * this.h, q = rad * (0.4 + r()), c = r() < 0.55 ? dark : light; for (const ox of [-this.w, 0, this.w]) for (const oy of [-this.h, 0, this.h]) { const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, q); gr.addColorStop(0, `rgba(${c},${alpha})`); gr.addColorStop(1, `rgba(${c},0)`); g.fillStyle = gr; g.fillRect(x + ox - q, y + oy - q, q * 2, q * 2); } }
   }
   normalCanvas(strength, wrapY) {
-    const w = this.w, h = this.h, src = this.H.getImageData(0, 0, w, h).data, out = cv(w, h), g = out.getContext('2d'), id = g.createImageData(w, h), d = id.data;
-    const at = (x, y) => { x = (x + w) % w; y = wrapY ? (y + h) % h : Math.max(0, Math.min(h - 1, y)); return src[(y * w + x) * 4]; };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const dx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1)) / 1020,
-        dy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1)) / 1020;
-      let nx = -dx * strength, ny = dy * strength, nz = 1; const l = Math.hypot(nx, ny, nz), i = (y * w + x) * 4;
-      d[i] = (nx / l * 0.5 + 0.5) * 255; d[i + 1] = (ny / l * 0.5 + 0.5) * 255; d[i + 2] = (nz / l * 0.5 + 0.5) * 255; d[i + 3] = 255;
+    const w = this.w, h = this.h, src = this.H.getImageData(0, 0, w, h).data, out = cv(w, h), g = out.getContext('2d'), id = g.createImageData(w, h), d = new Uint32Array(id.data.buffer), H = new Float32Array(w * h), k = strength / 1020;
+    for (let i = 0; i < H.length; i++) H[i] = src[i * 4];
+    for (let y = 0; y < h; y++) {
+      const y0 = (y ? y - 1 : wrapY ? h - 1 : 0) * w, y1 = y * w, y2 = (y < h - 1 ? y + 1 : wrapY ? 0 : h - 1) * w;
+      for (let x = 0; x < w; x++) {
+        const l = x ? x - 1 : w - 1, r = x < w - 1 ? x + 1 : 0, a = H[y0 + l], b = H[y0 + r], c = H[y2 + l], e = H[y2 + r], nx = (a + 2 * H[y1 + l] + c - b - 2 * H[y1 + r] - e) * k, ny = (c + 2 * H[y2 + x] + e - a - 2 * H[y0 + x] - b) * k, q = 127.5 / Math.sqrt(nx * nx + ny * ny + 1);
+        d[y1 + x] = 0xff000000 | (q + 127.5) << 16 | (ny * q + 127.5) << 8 | (nx * q + 127.5);
+      }
     }
     g.putImageData(id, 0, 0); return out;
+  }
+  // the grain of a photographed stone laid over the painting: colour and relief (setGrain gives the photograph; without it, nothing changes)
+  grain(amount = 0.8, relief = 0.05, k = 1) {
+    if (!GRAIN) return; const { w, h } = this, id = this.C.getImageData(0, 0, w, h), d = id.data, hd = this.H.getImageData(0, 0, w, h), e = hd.data, G = GRAIN.d, S = GRAIN.s;
+    for (let y = 0; y < h; y++) { const gy = (Math.floor(y * k) % S) * S; for (let x = 0; x < w; x++) { const v = G[gy + Math.floor(x * k) % S], i = (y * w + x) * 4, m = 1 + v * amount; d[i] *= m; d[i + 1] *= m; d[i + 2] *= m; e[i] = e[i] + v * relief * 255; } }
+    this.C.putImageData(id, 0, 0); this.H.putImageData(hd, 0, 0);
   }
   // -> { map, normalMap, roughnessMap (also the metalness map) }
   maps(o = {}) {
@@ -56,95 +67,6 @@ export class Painter {
 
 const STONE = '#d9cdb5', STONE_L = '#e6dcc8', STONE_D = '#bfb298', IRON = '#15171a', WOODW = '#ece8de';
 const BAY = 256;                                                       // pixels per 3 m bay; four bays per texture
-
-function ashlar(P, x0, x1, y0, y1, course, seed, deep) {               // horizontal stone courses with staggered joints
-  const r = rng(seed); let row = 0;
-  for (let y = y1; y > y0; y -= course, row++) {
-    P.rect(x0, Math.max(y0, y - 1.5), x1 - x0, deep ? 3 : 1.5, { c: 'rgba(92,80,58,.5)', h: deep ? 0.32 : 0.43, r: 0.97 });
-    if (!deep) for (let x = x0 + (row % 2 ? course * 1.1 : course * 0.2) + r() * 6; x < x1; x += course * 2.2) P.rect(x, Math.max(y0, y - course), 1.2, Math.min(course, y - y0), { c: 'rgba(92,80,58,.3)', h: 0.45 });
-  }
-}
-
-function railing(P, x, y, w, h, fancy) {                               // wrought-iron guard rail
-  const s = { c: IRON, h: 0.86, r: 0.42, m: 0.55 };
-  P.rect(x, y, w, 3.2, s); P.rect(x, y + h - 2.6, w, 2.6, s); P.rect(x, y + 12, w, 1.6, s); P.rect(x, y + h - 13, w, 1.6, s);
-  for (let i = 0; i <= Math.round(w / 8); i++) P.rect(x + i * (w - 1.6) / Math.round(w / 8), y, 1.6, h, s);
-  if (fancy) for (let i = 0; i < Math.round(w / 16); i++) { const cx = x + (i + 0.5) * w / Math.round(w / 16); P.put(s, g => { g.lineWidth = 1.5; g.beginPath(); g.arc(cx, y + 7.5, 4, 0, 7); g.stroke(); g.beginPath(); g.ellipse(cx, y + h * 0.56, 5, h * 0.2, 0, 0, 7); g.stroke(); }); }
-}
-
-function frenchWindow(P, x, y, w, h, r, lit) {                         // stone surround, reveal, two glazed leaves
-  P.rect(x - 13, y - 13, w + 26, h + 13, { c: STONE_L, h: 0.64, r: 0.88 });
-  P.rect(x - 16, y - 19, w + 32, 7, { c: '#efe6d3', h: 0.74, r: 0.86 });
-  P.poly([[x + w / 2 - 9, y - 13], [x + w / 2 + 9, y - 13], [x + w / 2 + 6, y + 1], [x + w / 2 - 6, y + 1]], { c: '#efe6d3', h: 0.72 });
-  P.rect(x, y, w, h, { c: '#3a352c', h: 0.14, r: 0.9, m: 0 });
-  P.rect(x + 3, y + 3, w - 6, h - 3, { c: WOODW, h: 0.24, r: 0.5, m: 0 });
-  const lw = (w - 6 - 12) / 2, glass = { c: lit ? '#4b4a42' : '#27323c', h: 0.18, r: 0.07, m: 0.9 };
-  for (let k = 0; k < 2; k++) { const gx = x + 3 + 3.5 + k * (lw + 5), ph = (h - 3 - 12) / 3; for (let j = 0; j < 3; j++) P.rect(gx, y + 3 + 3.5 + j * (ph + 2), lw, ph, glass); }
-  const g = P.C, v = r();                                              // what you glimpse behind the glass
-  if (v < 0.45) { g.fillStyle = 'rgba(238,232,214,.34)'; g.fillRect(x + 6, y + 6, lw * 0.62, h - 10); g.fillRect(x + w - 6 - lw * 0.62, y + 6, lw * 0.62, h - 10); }
-  else if (v < 0.62) { g.fillStyle = 'rgba(232,226,210,.5)'; g.fillRect(x + 6, y + 6, w - 12, (h - 10) * (0.3 + r() * 0.5)); }
-  else if (v < 0.72) { g.fillStyle = 'rgba(255,196,120,.16)'; g.fillRect(x + 6, y + 6, w - 12, h - 10); }
-  P.shade(x, y, w, 16, 'rgba(0,0,0,.34)', 'rgba(0,0,0,0)');
-}
-
-// one upper storey, four bays. balcony = continuous balcony running across the whole front
-export function texFloor(balcony, seed) {
-  const P = new Painter(BAY * 4, 256), r = rng(seed), H = 256;
-  P.rect(0, 0, P.w, H, { c: STONE, h: 0.5, r: 0.9, m: 0 }); ashlar(P, 0, P.w, 0, H, 36, seed + 3);
-  for (let b = 0; b < 4; b++) frenchWindow(P, b * BAY + 76, 52, 104, H - 52 - (balcony ? 14 : 8), r);
-  if (balcony) {
-    P.rect(0, H - 9, P.w, 9, { c: STONE_L, h: 0.7, r: 0.88 }); P.shade(0, H - 42, P.w, 34, 'rgba(40,30,15,0)', 'rgba(40,30,15,.22)');
-  } else {
-    P.rect(0, H - 8, P.w, 8, { c: STONE_L, h: 0.68, r: 0.88 });
-    for (let b = 0; b < 4; b++) railing(P, b * BAY + 70, H - 8 - 78, 116, 78, false);
-  }
-  P.rect(0, 0, P.w, 5, { c: STONE_L, h: 0.6 }); P.shade(0, 5, P.w, 20, 'rgba(40,30,15,.28)', 'rgba(40,30,15,0)');
-  P.blotch(30, 150, 0.05, seed + 7, '70,58,40'); P.noise(0.05, 0.004, seed + 9);
-  return P.maps({ clampY: true, bump: 2.6 });
-}
-
-// which bay of each shop-front variant is the carriage door, and the awning cloth of every bay (the 3D awnings read this too)
-const rot = (arr, k) => arr.map((_, i) => arr[(i + k) % arr.length]);
-export const SHOP = { door: [1, 2, 3, 0], cloth: v => rot(['#1f4a37', '#b8322a', '#e9e3d3', '#283a5e', '#a52a23', '#3c5a3a'], v * 2) };
-
-// street level: shop fronts and a carriage door (the awnings are real geometry)
-export function texGround(variant) {
-  const P = new Painter(BAY * 4, 352), r = rng(40 + variant), H = 352, top = 44, base = 30;
-  P.rect(0, 0, P.w, H, { c: '#cfc3a9', h: 0.5, r: 0.9, m: 0 }); ashlar(P, 0, P.w, top, H - base, 31, 60 + variant, true);
-  P.rect(0, 0, P.w, top, { c: STONE_L, h: 0.62, r: 0.88 }); P.rect(0, top - 9, P.w, 9, { c: '#efe6d3', h: 0.8 }); P.rect(0, 0, P.w, 6, { c: '#efe6d3', h: 0.74 });
-  P.shade(0, top, P.w, 16, 'rgba(30,22,10,.4)', 'rgba(30,22,10,0)');
-  P.rect(0, H - base, P.w, base, { c: '#a79c88', h: 0.58, r: 0.8 });
-  const doorBay = SHOP.door[variant];
-  const paints = rot(['#27402f', '#1d2a44', '#7a2420', '#2b2b2b', '#20323f', '#5a2a1c'], variant),
-    words = [['CAFÉ', '', '', ''], ['', '', '', 'FLEURS'], ['', 'TABAC', '', ''], ['', '', 'LIBRAIRIE', '']][variant];
-  for (let b = 0; b < 4; b++) {
-    const x = b * BAY + 22, w = BAY - 44, y = top + 10, h = H - y - 3, door = b === doorBay;
-    if (door) {                                                        // porte cochère: tall double door under a round arch
-      const dw = 150, dx = b * BAY + (BAY - dw) / 2, col = ['#27432f', '#1e3350', '#3a2a22', '#2c3440'][variant];
-      P.put({ c: STONE_L, h: 0.66, r: 0.88 }, g => { g.beginPath(); g.moveTo(dx - 14, H - 3); g.lineTo(dx - 14, y + 70); g.arc(dx + dw / 2, y + 86, dw / 2 + 14, Math.PI, 0); g.lineTo(dx + dw + 14, H - 3); g.fill(); });
-      P.put({ c: col, h: 0.3, r: 0.38, m: 0 }, g => { g.beginPath(); g.moveTo(dx, H - 3); g.lineTo(dx, y + 86); g.arc(dx + dw / 2, y + 86, dw / 2, Math.PI, 0); g.lineTo(dx + dw, H - 3); g.fill(); });
-      P.rect(dx + dw / 2 - 1.5, y + 14, 3, H - y - 17, { c: '#10161c', h: 0.2 });
-      for (let k = 0; k < 2; k++) for (let j = 0; j < 3; j++) P.put({ c: 'rgba(255,255,255,.07)', h: 0.36 }, g => g.fillRect(dx + 10 + k * (dw / 2), y + 92 + j * 62, dw / 2 - 20, 50));
-      P.disc(dx + dw / 2 - 9, H - 120, 3.2, { c: '#c9a24a', h: 0.5, r: 0.25, m: 1 }); P.disc(dx + dw / 2 + 9, H - 120, 3.2, { c: '#c9a24a', h: 0.5, r: 0.25, m: 1 });
-      P.shade(dx, y + 12, dw, 40, 'rgba(0,0,0,.4)', 'rgba(0,0,0,0)');
-      continue;
-    }
-    const pc = paints[b], sign = 40;
-    P.rect(x - 6, y, w + 12, h, { c: pc, h: 0.6, r: 0.42, m: 0 });                                                   // painted timber front
-    P.rect(x + 4, y + sign + 6, w - 8, h - sign - 6 - 34, { c: '#1f262b', h: 0.2, r: 0.05, m: 0.92 });               // plate glass
-    P.shade(x + 4, y + sign + 6 + (h - sign - 40) * 0.45, w - 8, (h - sign - 40) * 0.55, 'rgba(255,190,120,0)', 'rgba(255,190,120,.2)');
-    const dW = 58, dX = x + (r() < 0.5 ? 10 : w - dW - 10);                                                           // glazed door
-    P.rect(dX - 4, y + sign + 6, dW + 8, h - sign - 6, { c: pc, h: 0.56, r: 0.42 }); P.rect(dX + 3, y + sign + 14, dW - 6, h - sign - 60, { c: '#222a30', h: 0.24, r: 0.05, m: 0.92 });
-    P.rect(dX + dW - 10, y + sign + 130, 3, 26, { c: '#c9a24a', h: 0.66, r: 0.25, m: 1 });
-    P.rect(x - 6, y, w + 12, sign, { c: pc, h: 0.68, r: 0.4 }); P.rect(x - 6, y + sign, w + 12, 3, { c: 'rgba(0,0,0,.45)', h: 0.5 });
-    if (words[b]) { const g = P.C; g.font = '600 25px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d9b867'; g.fillText(words[b].split('').join(' '), x + w / 2, y + sign / 2 + 1); }
-    else { P.rect(x + 30, y + 12, w - 60, 2, { c: '#d9b867' }); P.rect(x + 30, y + sign - 14, w - 60, 2, { c: '#d9b867' }); }
-    if ((b + variant) % 4 !== 3) P.rect(x - 8, y + sign + 3, w + 16, 7, { c: '#2a2b2d', h: 0.8, r: 0.5 });                                     // cassette of the awning
-    P.rect(x - 6, H - 37, w + 12, 34, { c: pc, h: 0.62, r: 0.45 });
-  }
-  P.shade(0, H - 60, P.w, 60, 'rgba(40,34,24,0)', 'rgba(40,34,24,.34)'); P.blotch(26, 150, 0.05, 80 + variant, '60,50,36'); P.noise(0.045, 0.004, 90 + variant);
-  return P.maps({ clampY: true, bump: 2.6 });
-}
 
 // zinc mansard with one dormer per bay and the stone cornice below it
 export function texRoof() {
@@ -171,12 +93,16 @@ export function texRoof() {
 export function texStone() {
   const P = new Painter(512, 512); P.rect(0, 0, 512, 512, { c: '#dcd1b9', h: 0.5, r: 0.9, m: 0 }); const r = rng(5);
   for (let row = 0; row < 8; row++) { const y = row * 64; P.rect(0, y, 512, 2, { c: 'rgba(96,84,60,.55)', h: 0.34 }); for (let x = (row % 2) * 64 + r() * 10; x < 512; x += 128) P.rect(x, y, 2, 64, { c: 'rgba(96,84,60,.45)', h: 0.36 }); for (let k = 0; k < 4; k++) P.rect(k * 128 + (row % 2) * 64, y + 2, 126, 62, { c: `rgba(${r() < 0.5 ? '60,48,30' : '255,250,235'},${r() * 0.035})` }); }
-  P.blotch(40, 120, 0.05, 15, '70,60,44'); P.noise(0.05, 0.008, 17); return P.maps({ bump: 1.3 });
+  P.blotch(40, 120, 0.05, 15, '70,60,44'); P.noise(0.03, 0.004, 17); P.grain(0.9, 0.06); return P.maps({ bump: 1.3 });
 }
 
 // plain rendered wall for small or low buildings
-export function texPlaster() {
-  const P = new Painter(256, 256); P.rect(0, 0, 256, 256, { c: '#d8d0c0', h: 0.5, r: 0.93, m: 0 }); P.blotch(30, 90, 0.05, 23, '60,54,44'); P.noise(0.05, 0.02, 25); return P.maps({ bump: 1.6 });
+export function texPlaster() {                                         // 9 m tile
+  const P = new Painter(512, 512), r = rng(29); P.rect(0, 0, 512, 512, { c: '#d6cebd', h: 0.5, r: 0.93, m: 0 });
+  for (let i = 0; i < 26; i++) P.rect(r() * 512, r() * 512, 20 + r() * 150, 12 + r() * 90, { c: `rgba(${r() < 0.5 ? '96,86,68' : '244,238,224'},${0.02 + r() * 0.045})` });      // patches of a newer coat
+  for (let i = 0; i < 60; i++) { const x = r() * 512, h = 60 + r() * 300; P.rect(x, r() * 512, 1 + r() * 5, h, { c: `rgba(58,52,42,${0.015 + r() * 0.03})` }); }                          // what the rain leaves
+  for (let y = 0; y < 512; y += 170.6) P.rect(0, y, 512, 1.4, { c: 'rgba(70,62,48,.28)', h: 0.42 });
+  P.noise(0.035, 0.008, 25); P.grain(0.8, 0.06); return P.maps({ bump: 1.1 });
 }
 
 export function texAsphalt() {                                          // 8 m tile
@@ -264,17 +190,6 @@ export function texPosters() {                                         // the bi
   g.fillStyle = '#23352b'; g.fillRect(0, 0, 512, 256);
   for (let i = 0; i < 6; i++) { const x = i * 85.3 + 5, col = cols[Math.floor(r() * cols.length)]; g.fillStyle = col; g.fillRect(x, 14, 76, 228); g.fillStyle = col === '#e9e4d6' || col === '#e8c23a' ? '#16181b' : '#f3efe4'; g.fillRect(x + 8, 28 + r() * 30, 60, 10 + r() * 18); g.fillRect(x + 8, 150 + r() * 40, 40 + r() * 20, 6); g.fillRect(x + 8, 205, 60, 4); g.globalAlpha = 0.35; g.beginPath(); g.arc(x + 38, 110, 22 + r() * 10, 0, 7); g.fill(); g.globalAlpha = 1; }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
-}
-
-// What glows at night on an upper floor: the four windows of texFloor, lit from inside (curtains, a lamp, a ceiling).
-// main.js switches each window of each floor on or off with a hash, so no two buildings show the same pattern.
-export function texLit() {
-  const c = document.createElement('canvas'); c.width = BAY * 4; c.height = 256; const g = c.getContext('2d'), r = rng(77); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, 256);
-  for (let b = 0; b < 4; b++) { const x = b * BAY + 76 + 5, y = 52 + 5, w = 104 - 10, h = 256 - 52 - 14 - 8, warm = ['#ffd9a0', '#ffe7c4', '#ffc98a', '#f6e2c8'][b];
-    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, warm); gr.addColorStop(1, '#8a5a2c'); g.fillStyle = gr; g.fillRect(x, y, w, h);
-    g.fillStyle = 'rgba(60,30,10,.55)'; if (b % 2) { g.fillRect(x, y, w * 0.24, h); g.fillRect(x + w * 0.76, y, w * 0.24, h); } else g.fillRect(x, y + h * 0.55, w, h * 0.45);       // curtains, or a balcony rail in front
-    g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(x + w / 2 - 3, y, 6, h); for (let k = 1; k < 3; k++) g.fillRect(x, y + h * k / 3 - 1.5, w, 3); if (r() < 0.5) { g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(x + w * (0.3 + r() * 0.4), y + h * 0.3, 7, 0, 7); g.fill(); } }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8; return t;
 }
 
 /* What a road looks like from ten metres: lighter and darker stretches, repair patches edged with tar, cracks, oil where cars wait,

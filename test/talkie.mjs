@@ -8,8 +8,8 @@ const b = await chromium.launch({ args: FLAGS.concat('--use-fake-ui-for-media-st
 const out = [], ok = (n, v, x) => out.push((v ? 'ok   ' : 'FAIL ') + n + (x !== undefined ? ' -> ' + x : '')), errs = [], sleep = ms => new Promise(r => setTimeout(r, ms));
 const open = async (br, name, o = {}) => {
   const ctx = await br.newContext(Object.assign(o.phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 900, height: 560 } }, o.ask ? {} : { permissions: ['microphone'] })); /* o.ask: the permission was never given on this device */ if (o.init) await ctx.addInitScript(o.init);
-  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(name + ': ' + String(e.stack || e).slice(0, 400)));
-  await p.goto('http://127.0.0.1:8785/index.html?gl&q=fast&peer=local&salon=talk7' + (o.q || '')); await p.waitForFunction(() => window.__cp2, null, { timeout: 180000 });
+  const p = await ctx.newPage(); p.on('crash', () => console.log(name + ' CRASHED (out of memory?)')); p.on('pageerror', e => errs.push(name + ': ' + String(e.stack || e).slice(0, 400)));
+  await p.goto('http://127.0.0.1:8785/index.html?gl&q=fast&peer=local&salon=talk7' + (o.q || ''), { timeout: 120000 }); await p.waitForFunction(() => window.__cp2, null, { timeout: 180000 });
   await p.evaluate(name => { const c = __cp2; c.renderer.setAnimationLoop(null); c.game.ui.instant = true; if (name) c.game.G.name = name; document.getElementById('go').click(); const q = document.querySelector('#modalC .mbtn.go'); if (q) q.click(); setInterval(() => c.game.tick(0.05, 'chase'), 50); }, name); return p;
 };
 const wait = (p, fn, arg, t = 30000) => p.waitForFunction(fn, arg, { timeout: t }).then(() => true, () => false);

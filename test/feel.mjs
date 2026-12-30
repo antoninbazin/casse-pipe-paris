@@ -63,7 +63,7 @@ const out = await p.evaluate(async () => {
   ok('a change of hour takes about eighty seconds, in steps too small to see', steps > 2000 && big < 0.0008 && Math.abs(H.night - 0.12) < 1e-6, steps + ' steps, the largest ' + big.toExponential(1));
   // the cost of one environment refresh, and that the same texture is kept
   const env0 = c.scene.environment; c.setDay('dusk', 4); T = performance.now() + 9000; const times = []; for (let i = 0; i < 30 * 5; i++) { const a = performance.now(); c.frame(T += 33.34); times.push(performance.now() - a); }
-  ok('the light of the sky is redrawn into the same texture (nothing allocated at a change)', !!env0 && c.scene.environment === env0 && H.hour === 'dusk' && Math.abs(H.night - 0.55) < 1e-6, 'night ' + H.night.toFixed(2));
+  ok('the light of the sky is redrawn into the same texture (nothing allocated at a change)', !!env0 && c.scene.environment === env0 && H.hour === 'dusk' && Math.abs(H.night - 0.6) < 1e-6, 'night ' + H.night.toFixed(2));
   c.setDay('day');
   } catch (e) { out.push('FAIL exception ' + (e.stack || e).slice(0, 700)); }
   return out;

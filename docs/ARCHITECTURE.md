@@ -5,7 +5,7 @@ OpenStreetMap autour de l'Étoile (carré de 1,4 km), tout le son est synthétis
 
 ## Construire et tester
 ```
-./build.sh                 # régénère public/paris.json (carte) puis public/app.js (esbuild, un seul fichier)
+./build.sh                 # régénère public/paris.bin (carte) puis public/app.js (esbuild, un seul fichier)
 node test/career.mjs       # joue les 37 missions de la carrière avec un joueur scripté
 node test/missions.mjs     # petits boulots et chronos
 node test/crash.mjs        # collisions, chutes, passants, police
@@ -353,3 +353,33 @@ Dix missions de 8 à 11 étapes, écrites comme les autres (`build: () => [étap
 - Placement : `stand(x, z)` = le bout de trottoir libre le plus proche, à l'écart des bouches de métro, motos rares, portes de boutiques et de ce qui est déjà posé. Billets, ballons et caisses sont tirés d'un générateur à graine fixe (les mêmes endroits pour tout le monde), quelques-uns par image après le démarrage (`settle()` pose tout d'un coup, pour les tests).
 - Sauvegarde : `G.street` = `{ met, f, n, inv, cash, pop, at, foil, fooled, crates, ufo, dares }`.
 - Tests : `test/feel.mjs` (29), `test/retry.mjs` (19), `test/street.mjs` (55).
+
+## Phase 13 (30/12) — rendu : lumière, façades, véhicules, rue, poids
+
+### Fichiers et poids
+- `public/paris.bin` (`src/core/pack.js`, écrit par `tools/build-data.js`) remplace `paris.json` : coordonnées sur une grille de 5 cm, écarts en varints, le tout compressé dans le fichier. 1,2 Mo au lieu de 8,3 Mo (2,8 Mo compressé). `load(url, progress)` donne les octets reçus : la barre de l'écran de chargement avance pour de vrai.
+- `public/tex/*.webp` (`tools/pictures.py`) et `public/props.glb` (`tools/props.mjs`) : mêmes sources libres, simplifiées et recompressées. Carte, objets et images sont demandés en même temps que `app.js` s'exécute.
+- `build.sh` ne change pas. Les originaux des photos ne sont pas dans le dépôt : les deux outils disent où les prendre.
+
+### Lumière (`engine/light.js`)
+- `DAYS` : les heures (jour, or, crépuscule, nuit). `L.set(nom, glisse, pluie)`, `L.tick(dt)`, `L.aim(x, z)` à chaque image. `glowing` : les fonctions appelées quand l'heure change (vitrines, lampes, phares, affiches).
+- `cityLight(D)` peint la ville vue d'en haut : ciel visible (les rues étroites sont plus sombres), réverbères, chaussées éclairées, vitrines. `StreetLight` est une lumière hémisphérique qui lit cette image : des milliers de lampes pour le prix d'une.
+- Deux cartes d'ombre : une fine autour du joueur (chaque image), une large (toutes les 4 à 6 images) où ne sont dessinés que les objets de la couche 1 (`mesh.layers.enable(1)`).
+- Le ciel suit le joueur (`L.aim`) : sinon ses coins sortent du champ de la caméra aux bords de la carte et laissent un trou noir.
+
+### Image (`engine/post.js`)
+Quatre niveaux : 0 étalonnage seul ; 1 + halo et grain ; 2 + ombres de contact (GTAO à demi-résolution), flou de vitesse, rayons du soleil ; 3 + reflets sur la chaussée mouillée. `?lv=n` force un niveau. Automatique : téléphone 1, WebGPU 3, WebGL 2 ; `pace` (main.js) baisse le niveau puis la résolution quand les images viennent trop lentement.
+
+### Façades (`engine/fronts.js`, `fronttex.js`, `frontmat.js`, `stream.js`)
+- Une cellule de 150 m se construit par tranches de quelques millisecondes (`startCell(...).step(ms)`). Niveau 2 autour du joueur : fenêtres en retrait, appuis, balcons, lucarnes, cheminées, boutiques en bois avec une pièce derrière la vitre, plaques de rue. Niveau 1 au-delà. Plus loin, des volumes simples.
+- Le style (`y` dans la carte : 0 haussmannien, 1 verre, 2 années 30 à 70) vient d'OpenStreetMap quand il le dit, de la hauteur et de l'emprise sinon. Les murs mitoyens ne sont pas dessinés.
+
+### Rue (`engine/extras.js`, `props.js`, `trees.js`)
+- `streetExtras` parcourt les avenues et pose kiosques, abribus, vélos en libre-service, fontaines, bouches de métro et armoires là où le trottoir est assez large ; tout sauf les armoires arrête la moto (`world.block`). La peinture au sol (flèches, BUS, vélo, 30), les plaques d'égout et les grilles sont des décalcomanies d'une seule image.
+- Aucune marque ni aucun modèle d'exploitant : affiches, logos et mobilier sont inventés.
+
+### Véhicules (`engine/cars.js`, `moto.js`, `human.js`, `traffic.js`)
+- Une voiture = une carrosserie, une peau peinte (flancs, dessus, avant, arrière) et des roues. Ajouts : sportive, cabriolet, rétro, micro, électrique, limousine, pick-up, camion, ambulance, poste, benne. `sport` se conduit (`PROFILE.sport`).
+- Motos ajoutées en boutique : maxi-scooter, électrique, aventure, bagger, roadster musclé ; collector : flat track. Les identifiants sont ajoutés à la fin de `MODEL_IDS` : l'ordre compte pour les sauvegardes et le salon.
+- Les piétons ont un visage, une coiffure, des coudes et des genoux ; toujours des pièces instanciées.
+

@@ -18,7 +18,7 @@ const r = await p.evaluate(() => {
   ok('in the saddle the bar offers to get off, with its key', /F\s*Descendre de moto/.test(chips()), chips());
   g.toggleFoot(); step(3); ok('on foot beside the bike it offers to get back on', F.on && /F\s*Monter sur ta moto/.test(chips()), chips());
   // a parked car
-  const n0 = TR.parked.length, pk = TR.parked.filter(q => q.type.key !== 'van' && !W.hit(q.x + Math.sin(q.a) * 9, q.z + Math.cos(q.a) * 9, 1.5))[0]; beside(pk); step(3);
+  const n0 = TR.parked.length, pk = TR.parked.filter(q => ['city', 'hatch', 'saloon', 'estate', 'suv'].includes(q.type.key) && !W.hit(q.x + Math.sin(q.a) * 9, q.z + Math.cos(q.a) * 9, 1.5))[0]; beside(pk); step(3);
   ok('beside a parked car it offers to take it', /F\s*Voler cette voiture/.test(chips()), chips());
   const m0 = G.money; g.toggleFoot(); step(2); const drv = g.driving;
   ok('F takes the car: the player drives it, the bike stays behind', !!drv && drv.kind === 'car' && !F.on && !TR.parked.includes(pk) && Math.hypot(S.x - pk.x, S.z - pk.z) < 0.1 && g.bikePose && Math.hypot(g.bikePose.x - home.x, g.bikePose.z - home.z) < 0.1 && TR.extras.includes(D.cur), 'kind ' + (drv && drv.kind));

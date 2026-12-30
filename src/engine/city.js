@@ -1,9 +1,9 @@
 // Turns the OpenStreetMap extract (metres, x east / z south) into meshes.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { rng, SHOP } from './tex.js';
+import { rng } from './tex.js';
 
-const GROUND_H = 4.2, FLOOR_H = 3.1, ROOF_H = 3.3, BAY_W = 3.0, KERB = 0.15;
+const KERB = 0.15;
 export const ring = flat => { const r = []; for (let i = 0; i < flat.length; i += 2) r.push([flat[i], flat[i + 1]]); return r; };
 export const area = r => { let s = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) s += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return s / 2; };
 export const inside = (x, z, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
@@ -58,7 +58,7 @@ class Buf {
   }
 }
 const CS = 150;
-class Chunks {
+export class Chunks {
   constructor() { this.m = new Map(); }
   get(mat, x, z) { const k = mat + '|' + Math.floor(x / CS) + '|' + Math.floor(z / CS); let b = this.m.get(k); if (!b) { b = new Buf(); b.mat = mat; this.m.set(k, b); } return b; }
   into(group, M, noCast = {}) { for (const b of this.m.values()) { const m = b.mesh(M[b.mat], { cast: !noCast[b.mat] }); if (m) group.add(m); } return group; }
@@ -68,85 +68,6 @@ function cap(buf, outer, holes, y, n, col, tile) {
   const v2 = r => r.map(p => new THREE.Vector2(p[0], p[1])), all = outer.concat(...holes), faces = THREE.ShapeUtils.triangulateShape(v2(outer), holes.map(v2));
   for (const f of faces) { const a = all[f[0]], b = all[f[1]], c = all[f[2]]; buf.tri([a[0], y, a[1]], [b[0], y, b[1]], [c[0], y, c[1]], n, [a[0] / tile, a[1] / tile], [b[0] / tile, b[1] / tile], [c[0] / tile, c[1] / tile], col); }
 }
-// consecutive edges that turn gently form one "front": windows are spread over the whole front, round corners included
-function fronts(r, sign) {
-  const n = r.length, E = [];
-  for (let i = 0; i < n; i++) { const a = r[i], b = r[(i + 1) % n], dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz); if (len > 0.05) E.push({ a, b, len, n: [sign * dz / len, -sign * dx / len], d: [dx / len, dz / len], i }); }
-  if (E.length < 3) return [];
-  const sharp = k => { const p = E[(k + E.length - 1) % E.length], q = E[k]; return p.d[0] * q.d[0] + p.d[1] * q.d[1] < 0.88; };
-  let s = 0; while (s < E.length && !sharp(s)) s++; if (s === E.length) s = 0;
-  const out = []; let cur = null;
-  for (let k = 0; k < E.length; k++) { const j = (s + k) % E.length; if (!cur || sharp(j)) out.push(cur = { e: [], L: 0, flip: sign > 0 }); E[j].s = cur.L; cur.e.push(E[j]); cur.L += E[j].len; }
-  return out;
-}
-// roof line pulled back from the street for the mansard slope; null when the footprint is too awkward
-function inset(r, sign, d) {
-  const n = r.length, out = [];
-  for (let i = 0; i < n; i++) {
-    const p = r[(i + n - 1) % n], c = r[i], q = r[(i + 1) % n]; let ax = c[0] - p[0], az = c[1] - p[1], bx = q[0] - c[0], bz = q[1] - c[1]; const la = Math.hypot(ax, az) || 1, lb = Math.hypot(bx, bz) || 1;
-    const n1 = [sign * az / la, -sign * ax / la], n2 = [sign * bz / lb, -sign * bx / lb], k = Math.max(0.35, 1 + n1[0] * n2[0] + n1[1] * n2[1]);
-    out.push([c[0] - d * (n1[0] + n2[0]) / k, c[1] - d * (n1[1] + n2[1]) / k]);
-  }
-  const a0 = area(r), a1 = area(out); if (a0 * a1 <= 0 || Math.abs(a1) < Math.abs(a0) * 0.42) return null;
-  for (let i = 0; i < n; i++) { const j = (i + 1) % n; if ((r[j][0] - r[i][0]) * (out[j][0] - out[i][0]) + (r[j][1] - r[i][1]) * (out[j][1] - out[i][1]) < 0) return null; }
-  return out;
-}
-
-export function buildBuildings(list, M, seed = 1) {
-  const C = new Chunks(), r = rng(seed), solid = [], rgb = hex => new THREE.Color(hex).toArray();
-  list.forEach(b => {
-    const outer = b.k ? ring(b.p) : simplify(ring(b.p), 0.32), holes = (b.o || []).map(ring), base = b.m || 0, h = b.h, sg = Math.sign(area(outer)) || 1, at = k => C.get(k, outer[0][0], outer[0][1]);
-    if (base < 2.5 && !b.ghost) { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const p of outer) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); } solid.push({ r: outer, x0, x1, z0, z1 }); }
-    const rings = [[outer, sg]].concat(holes.map(hh => [hh, -(Math.sign(area(hh)) || 1)]));
-    if (b.k || h - base < 5.5) {                                           // monument stone, or a low plain building
-      const buf = at(b.k ? 'st' : 'pl'), t = 0.9 + r() * 0.14, col = b.k ? WHITE : [t, t * 0.985, t * 0.95];
-      for (const [rg, s] of rings) for (const f of fronts(rg, s)) for (const e of f.e) buf.quad([e.a[0], base, e.a[1]], [e.b[0], base, e.b[1]], [e.b[0], h, e.b[1]], [e.a[0], h, e.a[1]], [e.n[0], 0, e.n[1]], e.s / 4, base / 4, (e.s + e.len) / 4, h / 4, col);
-      cap(at(b.k ? 'st' : 'zn'), outer, holes, h, UP, WHITE, 4); if (base > 0.5) cap(buf, outer, holes, base, DOWN, [0.72, 0.7, 0.66], 4);
-      return;
-    }
-    const t = 0.84 + r() * 0.2, w = r(), col = [t * (1 + w * 0.03), t, t * (0.985 - w * 0.09)], gv = Math.floor(r() * 4), gnd = at('g' + 'ABCD'[gv]), cloth = SHOP.cloth(gv);
-    const mans = h >= 13, top = mans ? h - ROOF_H : h, g = Math.min(GROUND_H, top * 0.5), floors = Math.max(1, Math.round((top - g) / FLOOR_H)), fh = (top - g) / floors, lift = mans ? inset(outer, sg, 0.95) : null;
-    const strip = (buf, f, y0, y1, n4, off, pier, c, up) => {              // one horizontal band of one front
-      for (const e of f.e) {
-        let u0, u1; if (n4) { u0 = (off + e.s / f.L * n4) / 4; u1 = (off + (e.s + e.len) / f.L * n4) / 4; } else { const hw = Math.min(f.L, pier) / 24, m = off / 4; u0 = m - hw + 2 * hw * e.s / f.L; u1 = m - hw + 2 * hw * (e.s + e.len) / f.L; }
-        if (f.flip) { u0 = -u0; u1 = -u1; }
-        const A = [e.a[0], y0, e.a[1]], Bp = [e.b[0], y0, e.b[1]];
-        if (up) buf.quad(A, Bp, [up[(e.i + 1) % up.length][0], y1, up[(e.i + 1) % up.length][1]], [up[e.i][0], y1, up[e.i][1]], [e.n[0] * 0.93, 0.36, e.n[1] * 0.93], u0, 0, u1, 1, c);
-        else buf.quad(A, Bp, [e.b[0], y1, e.b[1]], [e.a[0], y1, e.a[1]], [e.n[0], 0, e.n[1]], u0, 0, u1, 1, c);
-      }
-    };
-    // a real balcony: stone slab standing proud of the wall, wrought-iron rail at its edge
-    const balcony = (f, y, D = 0.52, T = 0.13, rail = true) => { const st = at('st'), rl = at('rail'), c1 = [col[0] * 1.04, col[1] * 1.04, col[2] * 1.04], c0 = [col[0] * 0.66, col[1] * 0.66, col[2] * 0.66];
-      for (const e of f.e) { const x = Math.min(0.3, e.len), ax = e.a[0] - e.d[0] * x, az = e.a[1] - e.d[1] * x, bx = e.b[0] + e.d[0] * x, bz = e.b[1] + e.d[1] * x, ox = e.n[0] * D, oz = e.n[1] * D, n = [e.n[0], 0, e.n[1]], l = e.len / 4;
-        st.quad([ax, y, az], [bx, y, bz], [bx + ox, y, bz + oz], [ax + ox, y, az + oz], UP, 0, 0, l, 0.13, c1); st.quad([ax, y - T, az], [bx, y - T, bz], [bx + ox, y - T, bz + oz], [ax + ox, y - T, az + oz], DOWN, 0, 0, l, 0.13, c0);
-        st.quad([ax + ox, y - T, az + oz], [bx + ox, y - T, bz + oz], [bx + ox, y, bz + oz], [ax + ox, y, az + oz], n, 0, 0, l, 0.03, c1);
-        if (rail) rl.quad([ax + ox * 0.93, y, az + oz * 0.93], [bx + ox * 0.93, y, bz + oz * 0.93], [bx + ox * 0.93, y + 0.98, bz + oz * 0.93], [ax + ox * 0.93, y + 0.98, az + oz * 0.93], n, e.s, 0, e.s + e.len + 2 * x, 1, WHITE); } };
-    // a real awning over each shop bay that has one in the painted front
-    const awnings = (f, n4, off) => { const bw = f.L / n4; if (bw < 2.3 || g < 3.6) return; const aw = at('awn');
-      for (let j = 0; j < n4; j++) { const m = (off + j) % 4, bt = f.flip ? 3 - m : m; if (bt === SHOP.door[gv] || (bt + gv) % 4 === 3) continue;
-        const sC = (j + 0.5) * bw, hw = Math.min(1.45, bw * 0.41), e = f.e.find(q => sC - hw >= q.s && sC + hw <= q.s + q.len); if (!e) continue;
-        const cx = e.a[0] + e.d[0] * (sC - e.s), cz = e.a[1] + e.d[1] * (sC - e.s), y1 = g * 0.735, y2 = y1 - 0.5, O = 1.05, c = rgb(cloth[bt]), P = (side, out, y) => [cx + e.d[0] * hw * side + e.n[0] * out, y, cz + e.d[1] * hw * side + e.n[1] * out], n = [e.n[0] * 0.45, 0.9, e.n[1] * 0.45];
-        aw.quad(P(-1, 0.04, y1), P(1, 0.04, y1), P(1, O, y2), P(-1, O, y2), n, 0, 0, hw * 2 / 0.4, 1, c); aw.quad(P(-1, O, y2 - 0.2), P(1, O, y2 - 0.2), P(1, O, y2), P(-1, O, y2), [e.n[0], 0, e.n[1]], 0, 0, hw * 2 / 0.4, 0.2, c);
-        for (const sd of [-1, 1]) aw.tri(P(sd, 0.04, y1), P(sd, O, y2), P(sd, 0.04, y2), [e.d[0] * sd, 0, e.d[1] * sd], [0, 0], [0.5, 0], [0, 0.5], c); } };
-    rings.forEach(([rg, s], ri) => {
-      for (const f of fronts(rg, s)) {
-        const n4 = f.L < 1.7 ? 0 : Math.max(1, Math.round(f.L / BAY_W)), o = () => Math.floor(r() * 4), og = o();
-        strip(gnd, f, 0, g, n4, og, 0.5, col); if (!ri && n4 && !b.ghost) awnings(f, n4, og); if (!ri && !b.ghost) { balcony(f, g + 0.03, 0.14, 0.2, false); if (mans) balcony(f, top + 0.07, 0.34, 0.25, false); }
-        for (let k = 0; k < floors; k++) { const bal = (k === 1 && floors >= 3) || (k === floors - 1 && floors >= 5); strip(at(bal ? 'fb' : 'fp'), f, g + k * fh, g + (k + 1) * fh, n4, o() + 4 * ((k * 7 + Math.floor(w * 61)) % 61), 1.4, col);        /* whole textures further along: same picture, another set of lit windows at night */ if (bal && !ri && !b.ghost) balcony(f, g + k * fh + 0.1); }
-        if (mans) strip(at('rf'), f, top, h, n4, o(), 1.7, WHITE, ri === 0 ? lift : null);
-      }
-    });
-    cap(at('zn'), lift || outer, holes, h, UP, WHITE, 4);
-    if (lift && !b.ghost) for (let q = 0, nq = 2 + Math.floor(r() * 3); q < nq; q++) {                       // chimney stacks with their clay pots
-      const i = Math.floor(r() * lift.length), A = lift[i], Bq = lift[(i + 1) % lift.length], dx = Bq[0] - A[0], dz = Bq[1] - A[1], len = Math.hypot(dx, dz); if (len < 3.5) continue;
-      const tt = 0.25 + r() * 0.5, ux = dx / len, uz = dz / len, px = A[0] + dx * tt - sg * uz * 1.5, pz = A[1] + dz * tt + sg * ux * 1.5; if (!inside(px, pz, lift) || holes.some(hh => inside(px, pz, hh))) continue;
-      const H = 1.0 + r() * 0.9, L = 1.2 + r() * 0.9, pl = at('pl'), tone = 0.8 + r() * 0.16; pl.box(px, h, pz, ux, uz, L, H, 0.5, [tone, tone * 0.93, tone * 0.82]);
-      for (let k = 0, n = Math.round(L / 0.42); k < n; k++) pl.box(px + ux * (k - (n - 1) / 2) * 0.4, h + H, pz + uz * (k - (n - 1) / 2) * 0.4, ux, uz, 0.17, 0.34, 0.17, [0.74, 0.4, 0.27]);
-    }
-  });
-  return { group: C.into(new THREE.Group(), M, { rail: 1 }), solid };
-}
-
 // a believable skyline beyond the mapped square, so avenues do not end in emptiness
 export function backdrop(D) {
   const out = [], r = rng(77), E = D.R + 62, CELL = 78, segs = [];
@@ -227,32 +148,6 @@ export function buildGround(D, M) {
   for (let k = 0; k < D.x.length; k += 4) { const x = D.x[k], z = D.x[k + 1], a = D.x[k + 2], w = D.x[k + 3] - 0.5, dx = Math.sin(a), dz = Math.cos(a), n = Math.floor(w); if (Math.abs(x) > lim || Math.abs(z) > lim) continue; for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * (w / n); bar(x - dz * o, z + dx * o, dx, dz, 3.6, 0.5); } }
   GC.into(g, M, { paving: 1, kerb: 1, paint: 1, grass: 1, water: 1 });
   return { group: g, blocks, segs, rOut, segNear, crossNear, waters };
-}
-
-// plane trees at their real positions: a textured trunk and a crown of leaf cards
-export function buildTrees(D, M) {
-  const r = rng(21), cards = [], N = 34;
-  for (let i = 0; i < N; i++) {
-    const th = r() * 6.2832, ph = Math.acos(1 - 2 * r()), rad = 0.52 + r() * 0.42, c = new THREE.Vector3(Math.sin(ph) * Math.cos(th) * rad, Math.cos(ph) * rad * 0.82, Math.sin(ph) * Math.sin(th) * rad), s = 0.62 + r() * 0.36;
-    const q = new THREE.PlaneGeometry(s * 2, s * 2); q.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6.28, r() * 6.28, r() * 6.28))); q.translate(c.x, c.y, c.z);
-    const nrm = q.attributes.normal, pos = q.attributes.position, v = new THREE.Vector3();
-    for (let k = 0; k < 4; k++) { v.set(pos.getX(k), pos.getY(k) + 0.25, pos.getZ(k)).normalize(); v.y = v.y * 0.75 + 0.3; v.normalize(); nrm.setXYZ(k, v.x, v.y, v.z); }
-    const back = q.clone(); back.setIndex([0, 1, 2, 2, 1, 3]); cards.push(q, back);      // both faces, same outward-looking normals
-  }
-  const crownG = mergeGeometries(cards), trunkG = new THREE.CylinderGeometry(0.12, 0.21, 1, 8, 1, true).translate(0, 0.5, 0), cells = new Map(), g = new THREE.Group();
-  for (let i = 0; i < D.t.length; i += 3) { const k = Math.floor(D.t[i] / CS) + '|' + Math.floor(D.t[i + 1] / CS); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(i); }
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), Yax = new THREE.Vector3(0, 1, 0);
-  for (const ids of cells.values()) {
-    const crown = new THREE.InstancedMesh(crownG, M.leaves, ids.length), trunk = new THREE.InstancedMesh(trunkG, M.bark, ids.length);
-    ids.forEach((i, n) => {
-      const x = D.t[i], z = D.t[i + 1], H = Math.max(7, Math.min(20, D.t[i + 2] || 10.5 + r() * 5)), R = H * (0.3 + r() * 0.06), th = H - R * 1.55;
-      q.setFromAxisAngle(Yax, r() * 6.28); m.compose(new THREE.Vector3(x, th + R * 0.72, z), q, new THREE.Vector3(R, R * 1.08, R)); crown.setMatrixAt(n, m);
-      m.compose(new THREE.Vector3(x, KERB - 0.05, z), q, new THREE.Vector3(1 + H * 0.03, th + R * 0.5, 1 + H * 0.03)); trunk.setMatrixAt(n, m);
-      const t = r(); col.setRGB(0.78 + t * 0.3, 0.84 + r() * 0.22, 0.7 + t * 0.2); crown.setColorAt(n, col);
-    });
-    for (const o of [crown, trunk]) { o.castShadow = true; o.receiveShadow = true; o.instanceMatrix.needsUpdate = true; o.computeBoundingSphere(); g.add(o); }
-  }
-  return g;
 }
 
 // street lamps (real positions) and traffic lights (placed at the kerb of the road they belong to)

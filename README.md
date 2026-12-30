@@ -11,8 +11,8 @@ Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateu
 | Dossier | Contenu |
 | --- | --- |
 | `src/` | Le jeu : `engine/` (ville, moto, trafic, GPS), `game/` (missions, écrans, salon), `content/` (histoire, lieux, activités), `audio/`, `net/`, `core/` |
-| `public/` | La page, les icônes, les textures. `app.js` et `paris.json` y sont fabriqués par le build et ne sont pas suivis |
-| `data/paris-wide.json.gz` | La carte d'OpenStreetMap dont `tools/build-data.js` tire `public/paris.json` |
+| `public/` | La page, les icônes, les textures (`tex/*.webp`), le mobilier photographié (`props.glb`). `app.js` et `paris.bin` y sont fabriqués par le build et ne sont pas suivis |
+| `data/paris-wide.json.gz` | La carte d'OpenStreetMap dont `tools/build-data.js` tire `public/paris.bin` |
 | `tools/` | Fabrication de la carte, assemblage du site, mise en ligne |
 | `test/` | Les tests (Chrome sans écran) |
 | `v1/` | La première version du jeu, telle quelle |
@@ -22,7 +22,7 @@ Jeu de moto en monde ouvert dans Paris, qui tourne dans le navigateur (ordinateu
 
 ```sh
 npm ci
-sh build.sh         # public/paris.json (la carte) puis public/app.js (le jeu)
+sh build.sh         # public/paris.bin (la carte) puis public/app.js (le jeu)
 sh tools/site.sh    # dist/ : ce qui est publié (v1 à la racine, le jeu dans v2/)
 ```
 
@@ -52,4 +52,4 @@ Télécharger d'autres tuiles d'OpenStreetMap dans `data/osm2/`, puis `node tool
 
 ## Crédits
 
-Carte © les contributeurs d'OpenStreetMap (licence ODbL). Sols et mobilier de rue : Poly Haven (domaine public, CC0). Moteur 3D : three.js (licence MIT). Aucune licence n'a été choisie pour le code du jeu lui-même.
+Carte © les contributeurs d'OpenStreetMap (licence ODbL). Sols, écorce et mobilier de rue : Poly Haven ; feuillage : ambientCG (domaine public, CC0). Moteur 3D : three.js (licence MIT). Aucune licence n'a été choisie pour le code du jeu lui-même.
